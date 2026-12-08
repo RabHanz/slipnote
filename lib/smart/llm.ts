@@ -45,7 +45,7 @@ let geminiCursor = 0;
 
 /**
  * Claude Sonnet on the Director's subscription, through the host's
- * openreply-claude-bridge (VentureOS scripts/ops/openreply-claude-bridge.ts),
+ * slipnote-claude-bridge (VentureOS scripts/ops/slipnote-claude-bridge.ts),
  * comes first whenever this service has the bridge's address and token
  * (Director, 29 Nov 2026). Gemini stays the fallback.
  */

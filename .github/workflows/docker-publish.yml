@@ -19,7 +19,7 @@ on:
 
 env:
   REGISTRY: docker.io
-  IMAGE_NAME: openreply
+  IMAGE_NAME: slipnote
 
 jobs:
   build-and-push:

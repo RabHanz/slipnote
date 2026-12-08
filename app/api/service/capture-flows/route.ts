@@ -2,8 +2,8 @@
  * POST /api/service/capture-flows — arm one capture flow with a service token.
  *
  * The route this fork exists to add. Specified by
- * `docs/operations/OPENREPLY-SERVICE-TOKEN.md` in the VentureOS repository and
- * called by `packages/integrations-core/src/dm-capture/openreply.ts` there.
+ * `docs/operations/SLIPNOTE-SERVICE-TOKEN.md` in the VentureOS repository and
+ * called by `packages/integrations-core/src/dm-capture/slipnote.ts` there.
  * `docs/venture-os-service-token.md` in this repository is the fork-side half.
  *
  *   POST /api/service/capture-flows

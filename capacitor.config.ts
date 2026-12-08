@@ -9,7 +9,7 @@ import { brand } from "./lib/brand";
  * (android/app/src/main/java/app/slipnote/MainActivity.java).
  * native/www is the bundled fallback shown when the server can't be reached.
  */
-const url = process.env.SLIPNOTE_URL ?? "https://openreply.meliura.com";
+const url = process.env.SLIPNOTE_URL ?? "https://slipnote.meliura.com";
 
 const config: CapacitorConfig = {
   appId: "app.slipnote",

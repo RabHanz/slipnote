@@ -10,9 +10,9 @@
  * ## Whose field names are these
  *
  * The request field names are VentureOS's, from
- * `docs/operations/OPENREPLY-SERVICE-TOKEN.md` in that repository, and the
- * matching TypeScript is `OpenReplyFlowBody` in
- * `packages/integrations-core/src/dm-capture/openreply.ts`, whose test asserts
+ * `docs/operations/SLIPNOTE-SERVICE-TOKEN.md` in that repository, and the
+ * matching TypeScript is `SlipnoteFlowBody` in
+ * `packages/integrations-core/src/dm-capture/slipnote.ts`, whose test asserts
  * the exact bytes on the wire. The campaign field names are upstream's. This
  * file is the only place the two vocabularies meet, and the mapping below is
  * the whole of it — nothing here invents a capability upstream does not have.

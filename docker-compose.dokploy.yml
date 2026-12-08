@@ -26,8 +26,16 @@
 #   EMAIL_SERVER or RESEND_API_KEY, INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET,
 #   FACEBOOK_APP_SECRET, WEBHOOK_VERIFY_TOKEN, META_GRAPH_API_VERSION
 
+#
+# Database name and role: POSTGRES_DB and POSTGRES_USER. They default to the
+# pre-rename names because an instance created before December 2026 has a
+# volume that holds a database and a role called `openreply`, and a compose that
+# asked for anything else would lock that instance out of its own data. A new
+# install sets both to `slipnote`. docs/migrations/rename-database.md renames an
+# existing instance and is the step after which this default flips.
+
 x-app-env: &app-env
-  DATABASE_URL: postgresql://openreply:${POSTGRES_PASSWORD}@postgres:5432/openreply
+  DATABASE_URL: postgresql://${POSTGRES_USER:-openreply}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-openreply}
   REDIS_URL: redis://redis:6379
   NEXTAUTH_URL: ${NEXTAUTH_URL}
   NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
@@ -68,8 +76,9 @@ x-app-env: &app-env
   GEMINI_API_KEY_10: ${GEMINI_API_KEY_10:-}
   GEMINI_API_KEY_11: ${GEMINI_API_KEY_11:-}
   GEMINI_API_KEY_12: ${GEMINI_API_KEY_12:-}
-  ANTHROPIC_API_KEY: ${OPENREPLY_ANTHROPIC_API_KEY:-}
-  # Claude Sonnet on the subscription, via the host's openreply-claude-bridge on
+  # The old variable name is still read, so an instance set up before the rename keeps its key.
+  ANTHROPIC_API_KEY: ${SLIPNOTE_ANTHROPIC_API_KEY:-${OPENREPLY_ANTHROPIC_API_KEY:-}}
+  # Claude Sonnet on the subscription, via the host's slipnote-claude-bridge on
   # this compose network's gateway. Unset: Gemini, as before.
   CLAUDE_BRIDGE_URL: ${CLAUDE_BRIDGE_URL:-}
   CLAUDE_BRIDGE_TOKEN: ${CLAUDE_BRIDGE_TOKEN:-}
@@ -81,13 +90,13 @@ services:
     image: postgres:16
     restart: unless-stopped
     environment:
-      POSTGRES_DB: openreply
-      POSTGRES_USER: openreply
+      POSTGRES_DB: ${POSTGRES_DB:-openreply}
+      POSTGRES_USER: ${POSTGRES_USER:-openreply}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openreply -d openreply"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -112,7 +121,7 @@ services:
   # receiver, and POST /api/service/capture-flows. The only service with a
   # public hostname.
   web:
-    image: openreply-venture-os:latest
+    image: slipnote:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -149,7 +158,7 @@ services:
   # The long-running process that actually sends the DMs. It cannot be a
   # serverless function, which is the reason this deployment exists at all.
   worker:
-    image: openreply-venture-os:latest
+    image: slipnote:latest
     restart: unless-stopped
     command: ["npm", "run", "worker"]
     depends_on:
@@ -163,7 +172,7 @@ services:
   # Instagram token expires, and every campaign stops answering with no error
   # anywhere (upstream docs/deploy-dokploy.md, gotcha #4).
   cron:
-    image: openreply-venture-os:latest
+    image: slipnote:latest
     restart: unless-stopped
     command: ["sh", "scripts/cron.sh"]
     depends_on:

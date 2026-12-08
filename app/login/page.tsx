@@ -1,6 +1,5 @@
 import { EMAIL_PROVIDER_ID, signIn } from "@/lib/auth";
 import { getCampaignTemplate } from "@/lib/templates/campaign-templates";
-import { DemoNotice } from "@/components/demo-notice";
 import { SlipnoteWordmark } from "@/components/brand-mark";
 
 export const metadata = {
@@ -70,7 +69,6 @@ export default async function LoginPage({
               : "Enter your email and we will send you a sign-in link. No password."}
           </p>
         </div>
-        <DemoNotice variant="panel" />
 
         <div>
           {selectedTemplate && !checkEmail && (

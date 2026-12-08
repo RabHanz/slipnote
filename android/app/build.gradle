@@ -5,7 +5,7 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
         // The hosted app's host, for App Links. Override: ./gradlew -PslipnoteHost=app.example.com
-        manifestPlaceholders = [slipnoteHost: (project.findProperty("slipnoteHost") ?: "openreply.meliura.com")]
+        manifestPlaceholders = [slipnoteHost: (project.findProperty("slipnoteHost") ?: "slipnote.meliura.com")]
         applicationId "app.slipnote"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion

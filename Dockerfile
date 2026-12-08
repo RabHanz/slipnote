@@ -55,5 +55,5 @@ COPY --from=build /app/package.json ./package.json
 EXPOSE 3000
 # Default to the web process — the worker service overrides this with
 # `command: ["npm", "run", "worker"]` in whatever compose/stack file deploys
-# it (see openreply-vps.stack.yml in EvolutionAPI/omni-nexus for an example).
+# it (docker-compose.dokploy.yml is the example).
 CMD ["npm", "run", "start"]

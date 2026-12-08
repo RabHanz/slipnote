@@ -30,6 +30,7 @@ export const sections: NavSection[] = [
     href: "/campaigns",
     pages: [
       { label: "Keywords", href: "/campaigns" },
+      { label: "Funnel", href: "/funnel" },
       { label: "Post reach", href: "/overview" },
     ],
   },

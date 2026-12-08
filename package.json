@@ -14,7 +14,10 @@
     "worker": "tsx worker/dm-worker.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "icons": "tsx scripts/build-icons.ts"
+    "icons": "tsx scripts/build-icons.ts",
+    "spine:backfill": "tsx scripts/spine-backfill.ts",
+    "spine:check": "tsx scripts/spine-check.ts",
+    "readme": "tsx scripts/readme-sync.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

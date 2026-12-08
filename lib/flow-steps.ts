@@ -4,6 +4,7 @@
  * placeholders. Pure helpers first, then the one function the worker calls.
  */
 import { prisma } from "@/lib/db/client";
+import { issueSlip } from "@/lib/spine/slip";
 
 export type Condition = { type: "tag" | "field"; key: string; value?: string };
 type Fields = Record<string, string>;
@@ -68,6 +69,13 @@ type Steppable = {
  * the condition fails and there is nothing else to say.
  */
 export async function prepareForContact<T extends Steppable>(automation: T, igsid: string): Promise<T | null> {
+  const prepared = await applySteps(automation, igsid);
+  if (!prepared) return null;
+  // Every link this person gets carries their slip, so a click is theirs and not just the campaign's.
+  return (await issueSlip(prepared as T & { trackedLinks: Array<{ slug: string }> }, igsid)) as T;
+}
+
+async function applySteps<T extends Steppable>(automation: T, igsid: string): Promise<T | null> {
   const needsContact =
     Boolean(automation.condition) || Boolean(automation.httpStepUrl) || /\{(field|bot)\./.test(automation.dmMessage);
   if (!needsContact) return automation;

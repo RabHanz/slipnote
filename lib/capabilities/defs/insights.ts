@@ -1,82 +1,16 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { needsYou, weekSentence, type TodayInput } from "@/lib/today";
-import { READ, defineCapability, json, q } from "../core";
+import { conversionInput, recordConversion } from "@/lib/spine/conversions";
+import { EVENT_TYPES } from "@/lib/spine/types";
+import { FUNNEL_BY, funnelReport } from "@/lib/spine/funnel";
+import { accountHealth } from "@/lib/spine/health";
+import { identitiesOf } from "@/lib/spine/person";
+import { journeyOf } from "@/lib/spine/provenance";
+import { CapabilityError, READ, UPDATE, defineCapability, json, q } from "../core";
 import * as stats from "../handlers/dashboard-stats";
 
 const DAY = 86_400_000;
-
-/** Per-keyword funnel: comments → notes sent → link opens → emails. Opens and emails are counted per campaign. */
-export async function funnel(workspaceId: string, days: number, instagramAccountId?: string) {
-  const since = new Date(Date.now() - days * DAY);
-  const scope = { workspaceId, createdAt: { gte: since }, ...(instagramAccountId ? { instagramAccountId } : {}) };
-  const [logs, clicks, leads, campaigns] = await Promise.all([
-    prisma.dmLog.groupBy({ by: ["automationId", "matchedKeyword", "status"], where: scope, _count: { _all: true } }),
-    prisma.linkClick.groupBy({ by: ["automationId"], where: scope, _count: { _all: true } }),
-    prisma.lead.groupBy({ by: ["automationId", "kind"], where: scope, _count: { _all: true } }),
-    prisma.automation.findMany({
-      where: { workspaceId, ...(instagramAccountId ? { instagramAccountId } : {}) },
-      select: { id: true, name: true, keywords: true, isActive: true, deletedAt: true },
-    }),
-  ]);
-  const byCampaign = new Map(
-    campaigns.map((c) => [
-      c.id,
-      { campaign_id: c.id, name: c.name, keywords: c.keywords, active: c.isActive && !c.deletedAt, comments: 0, notes_sent: 0, link_opens: 0, emails: 0 },
-    ])
-  );
-  const byKeyword = new Map<string, { keyword: string; campaign_ids: Set<string>; comments: number; notes_sent: number; failed: number }>();
-  for (const row of logs) {
-    const n = row._count._all;
-    const c = byCampaign.get(row.automationId);
-    if (c) {
-      c.comments += n;
-      if (row.status === "SENT") c.notes_sent += n;
-    }
-    const word = (row.matchedKeyword ?? "(any comment)").toLowerCase();
-    const k = byKeyword.get(word) ?? { keyword: word, campaign_ids: new Set(), comments: 0, notes_sent: 0, failed: 0 };
-    k.campaign_ids.add(row.automationId);
-    k.comments += n;
-    if (row.status === "SENT") k.notes_sent += n;
-    if (row.status === "FAILED") k.failed += n;
-    byKeyword.set(word, k);
-  }
-  for (const row of clicks) {
-    const c = byCampaign.get(row.automationId);
-    if (c) c.link_opens += row._count._all;
-  }
-  for (const row of leads) {
-    const c = row.automationId ? byCampaign.get(row.automationId) : null;
-    if (c && row.kind === "email") c.emails += row._count._all;
-  }
-  const rate = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
-  const keywords = [...byKeyword.values()]
-    .map((k) => {
-      const camps = [...k.campaign_ids].map((id) => byCampaign.get(id)).filter((c) => c !== undefined);
-      const link_opens = camps.reduce((t, c) => t + c.link_opens, 0);
-      const emails = camps.reduce((t, c) => t + c.emails, 0);
-      return {
-        keyword: k.keyword,
-        comments: k.comments,
-        notes_sent: k.notes_sent,
-        failed: k.failed,
-        link_opens,
-        emails,
-        opens_and_emails_counted_per: "campaign" as const,
-        campaigns: camps.map((c) => c.name),
-        sent_rate_pct: rate(k.notes_sent, k.comments),
-        open_rate_pct: rate(link_opens, k.notes_sent),
-        email_rate_pct: rate(emails, k.notes_sent),
-      };
-    })
-    .sort((a, b) => b.comments - a.comments);
-  return {
-    days,
-    since: since.toISOString(),
-    keywords,
-    campaigns: [...byCampaign.values()].filter((c) => c.comments > 0 || c.active).sort((a, b) => b.comments - a.comments),
-  };
-}
 
 export const insightCapabilities = [
   defineCapability({
@@ -140,9 +74,9 @@ export const insightCapabilities = [
           where: { workspaceId: ctx.workspaceId, deletedAt: null, ...(input.instagramAccountId ? { instagramAccountId: input.instagramAccountId } : {}) },
           select: { id: true, name: true, keywords: true, isActive: true, matchAnyPost: true, postUrl: true },
         }),
-        funnel(ctx.workspaceId, 30, input.instagramAccountId),
+        funnelReport({ workspaceId: ctx.workspaceId, by: "keyword", since: new Date(Date.now() - 30 * DAY), instagramAccountId: input.instagramAccountId }),
       ]);
-      const counts = new Map(f.keywords.map((k) => [k.keyword, k]));
+      const counts = new Map(f.rows.map((k) => [k.key.toLowerCase(), k]));
       const rows = campaigns.flatMap((c) =>
         c.keywords.map((word) => ({
           keyword: word,
@@ -150,8 +84,8 @@ export const insightCapabilities = [
           campaign: c.name,
           active: c.isActive,
           post: c.matchAnyPost ? "any post" : c.postUrl,
-          comments_30d: counts.get(word.toLowerCase())?.comments ?? 0,
-          notes_sent_30d: counts.get(word.toLowerCase())?.notes_sent ?? 0,
+          comments_30d: counts.get(word.toLowerCase())?.matched ?? 0,
+          notes_sent_30d: counts.get(word.toLowerCase())?.dms ?? 0,
         }))
       );
       return json({ success: true, data: rows });
@@ -161,13 +95,118 @@ export const insightCapabilities = [
     name: "funnel.get",
     tool: "get_funnel",
     area: "Insights",
-    title: "Keyword funnel",
+    title: "Funnel by post, keyword, campaign, partner or link",
     description:
-      "Per keyword and per campaign: comments → notes sent → link opens → emails, with rates. Link opens and emails are tracked per campaign, so keywords sharing a campaign share those two numbers.",
+      "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion.",
     scope: "read",
     rest: { method: "GET", path: "/funnel" },
-    input: z.object({ days: z.coerce.number().int().min(1).max(365).default(30), instagramAccountId: q() }),
+    input: z.object({
+      by: z.enum(FUNNEL_BY).default("keyword"),
+      days: z.coerce.number().int().min(1).max(365).default(30),
+      instagramAccountId: q(),
+    }),
     annotations: READ,
-    handler: async (ctx, input) => json({ success: true, data: await funnel(ctx.workspaceId, input.days, input.instagramAccountId) }),
+    handler: async (ctx, input) =>
+      json({
+        success: true,
+        data: await funnelReport({
+          workspaceId: ctx.workspaceId,
+          by: input.by,
+          since: new Date(Date.now() - input.days * DAY),
+          instagramAccountId: input.instagramAccountId === "all" ? null : input.instagramAccountId,
+        }),
+      }),
+  }),
+  defineCapability({
+    name: "journey.get",
+    tool: "get_journey",
+    area: "Insights",
+    title: "One person's journey",
+    description:
+      "Everything one person did and got, newest first, with the post, keyword, campaign, partner and tags behind each step. Find them by person_id, username, email, or contact_id with instagramAccountId.",
+    scope: "read",
+    rest: { method: "GET", path: "/journey" },
+    input: z.object({ person_id: q(), username: q(), email: q(), contact_id: q(), instagramAccountId: q() }),
+    annotations: READ,
+    handler: async (ctx, input) => {
+      let personId = input.person_id ?? null;
+      if (!personId) {
+        const ids = identitiesOf({ username: input.username, email: input.email, igsid: input.contact_id, instagramAccountId: input.instagramAccountId });
+        if (ids.length === 0) throw new CapabilityError("invalid_input", "Give person_id, username, email, or contact_id with instagramAccountId.");
+        const held = await prisma.personIdentity.findFirst({
+          where: { workspaceId: ctx.workspaceId, OR: ids.map((i) => ({ kind: i.kind, value: i.value })) },
+          select: { personId: true },
+        });
+        personId = held?.personId ?? null;
+      }
+      if (!personId) throw new CapabilityError("not_found", "Nobody by that name has commented, written or converted yet.");
+      return json({ success: true, data: await journeyOf(ctx.workspaceId, personId) });
+    },
+  }),
+  defineCapability({
+    name: "events.list",
+    tool: "list_events",
+    area: "Insights",
+    title: "The event trail",
+    description: `Every recorded event, newest first: who did it, how we learned it, and what it came from. Types: ${EVENT_TYPES.join(", ")}.`,
+    scope: "read",
+    rest: { method: "GET", path: "/events" },
+    input: z.object({
+      type: z.enum(EVENT_TYPES).optional(),
+      campaign_id: q(),
+      post_id: q(),
+      instagramAccountId: q(),
+      limit: z.coerce.number().int().min(1).max(500).default(100),
+    }),
+    annotations: READ,
+    handler: async (ctx, input) =>
+      json({
+        success: true,
+        data: await prisma.journeyEvent.findMany({
+          where: {
+            workspaceId: ctx.workspaceId,
+            ...(input.type ? { type: input.type } : {}),
+            ...(input.campaign_id ? { automationId: input.campaign_id } : {}),
+            ...(input.post_id ? { mediaId: input.post_id } : {}),
+            ...(input.instagramAccountId && input.instagramAccountId !== "all" ? { instagramAccountId: input.instagramAccountId } : {}),
+          },
+          orderBy: { occurredAt: "desc" },
+          take: input.limit,
+        }),
+      }),
+  }),
+  defineCapability({
+    name: "conversions.record",
+    tool: "record_conversion",
+    area: "Insights",
+    title: "Report a conversion",
+    description:
+      "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and value_cents for a purchase. The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
+    scope: "write",
+    rest: { method: "POST", path: "/conversions" },
+    input: conversionInput,
+    annotations: UPDATE,
+    handler: async (ctx, input) =>
+      json({
+        success: true,
+        data: await recordConversion(ctx.workspaceId, input, ctx.actor.kind === "agent" ? `agent:${ctx.actor.agent}` : "owner"),
+      }),
+  }),
+  defineCapability({
+    name: "accounts.health",
+    tool: "check_connection",
+    area: "Accounts",
+    title: "Is this account really connected?",
+    description:
+      "Asks Instagram now whether it accepts our sign-in and will send this account's comments and messages, and reports the last event that actually arrived. proven, unproven (never received anything since connecting) or broken, with the next step.",
+    scope: "read",
+    rest: { method: "GET", path: "/accounts/{id}/health" },
+    input: z.object({ id: z.string().min(1) }),
+    annotations: { ...READ, openWorldHint: true },
+    handler: async (ctx, input) => {
+      const health = await accountHealth(ctx.workspaceId, input.id);
+      if (!health) throw new CapabilityError("not_found", "No such account in this workspace.");
+      return json({ success: true, data: health });
+    },
   }),
 ];

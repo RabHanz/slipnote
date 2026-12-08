@@ -5,47 +5,24 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
-type DmLogRow = {
-  id?: string;
-  workspaceId?: string;
-  automationId?: string;
-  instagramAccountId?: string;
-  commenterId?: string;
-  commenterName?: string | null;
-  commentText?: string;
-  matchedKeyword?: string | null;
-  status?: string;
-  errorMessage?: string | null;
-};
 type DmLogArgs = { data?: { status?: unknown }; create?: { status?: unknown }; update?: { status?: unknown } };
 
 /**
- * dm.sent and dm.failed webhook events, in one place rather than at the dozen
- * sites in the worker that write a log: a row written as SENT or FAILED.
- * Never awaited, never throws. (comment.matched is published by the worker.)
+ * Every write to the delivery log lands here, once, instead of at the two dozen
+ * sites in the worker that make one: the row is projected onto the event spine
+ * (lib/spine), which records what happened and publishes the webhooks. A row
+ * written as FAILED also tells the owner. Never awaited by the write, never throws.
  */
-function publishDmEvents(base: PrismaClient, operation: string, args: DmLogArgs, result: unknown) {
+function afterDmLogWrite(base: PrismaClient, operation: string, args: DmLogArgs, result: unknown) {
+  const id = (result as { id?: string } | null)?.id;
+  if (!id) return;
   const written = (operation === "upsert" ? args.update?.status ?? args.create?.status : args.data?.status) as string | undefined;
-  if (written !== "SENT" && written !== "FAILED") return;
-  void (async () => {
-    const r = result as DmLogRow | null;
-    const row = r?.workspaceId && r.status ? r : r?.id ? ((await base.dmLog.findUnique({ where: { id: r.id } })) as DmLogRow | null) : null;
-    if (!row?.workspaceId) return;
-    const { publishEvent } = await import("@/lib/webhooks");
-    const data = {
-      dm_log_id: row.id,
-      campaign_id: row.automationId,
-      instagram_account_id: row.instagramAccountId,
-      commenter_id: row.commenterId,
-      commenter_name: row.commenterName ?? null,
-      comment_text: row.commentText,
-      keyword: row.matchedKeyword ?? null,
-      status: row.status,
-      error: row.errorMessage ?? null,
-    };
-    if (row.status === "SENT") await publishEvent(row.workspaceId, "dm.sent", data);
-    if (row.status === "FAILED") {
-      await publishEvent(row.workspaceId, "dm.failed", data);
+  const work = (async () => {
+    const row = await base.dmLog.findUnique({ where: { id } });
+    if (!row) return;
+    const { projectDmLog } = await import("@/lib/spine/record");
+    await projectDmLog(row);
+    if (written === "FAILED") {
       const { notifyWorkspace } = await import("@/lib/notify");
       await notifyWorkspace(
         row.workspaceId,
@@ -60,6 +37,7 @@ function publishDmEvents(base: PrismaClient, operation: string, args: DmLogArgs,
       );
     }
   })().catch(() => undefined);
+  void import("@/lib/spine/record").then(({ trackSpineWork }) => trackSpineWork(work)).catch(() => undefined);
 }
 
 function createPrismaClient() {
@@ -78,7 +56,7 @@ function createPrismaClient() {
         async $allOperations({ operation, args, query }) {
           const result = await query(args);
           if (operation === "create" || operation === "update" || operation === "upsert") {
-            publishDmEvents(base, operation, args as never, result);
+            afterDmLogWrite(base, operation, args as never, result);
           }
           return result;
         },

@@ -4,7 +4,7 @@
 
 # Slipnote
 
-Self-hosted Instagram comment-to-DM automation.
+Self-hosted Instagram comment-to-DM automation that knows which post, keyword and person every lead and sale came from.
 
 [![License: AGPL-3.0 (new code) and MIT (upstream)](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20MIT-black.svg)](LICENSE)
 [![Built with Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org)
@@ -13,7 +13,7 @@ Self-hosted Instagram comment-to-DM automation.
 
 Someone comments `LINK` on your reel, and they get a DM with your link a second later. That is the whole idea. Slipnote watches the comments on your Instagram posts, and when a comment matches a keyword you set, it sends that person a private reply through the official Meta API. You can also post a public reply under the comment at the same time.
 
-ManyChat does this and charges a monthly fee. Slipnote is the same core feature, free, running on your own infrastructure, with no seat limits and no plan caps.
+ManyChat does this and charges a monthly fee. Slipnote is free, runs on your own infrastructure with no seat limits and no plan caps, and traces each person from their comment to the sale on your own site.
 
 > **Slipnote is self-hosted. You deploy your own copy.**
 >
@@ -25,36 +25,73 @@ Comment-to-DM is one feature, but every tool that offers it wants a recurring su
 
 Slipnote is built around Meta's official Instagram private replies. It does not scrape, it does not automate a browser, and it never asks for an Instagram password. That keeps your account inside Meta's rules, which matters if you care about not getting flagged.
 
-## Features
+## What it does
 
-- Keyword to DM. Match one or many keywords per post, whole-word or partial.
-- Optional public reply. Post a visible comment reply on top of the DM.
-- DM and Story reply triggers. The same keywords can also fire on an inbound DM, which covers text replies to your Stories, since Instagram delivers those as DMs. That makes `Reply LINK to this Story` work with no post involved. Turn it on per campaign, and subscribe to the `messages` webhook field when you set up your Meta app.
-- Tracked links. Swap a link for a tracked redirect and see clicks and CTR per campaign.
-- Two link buttons. Send up to two tappable link buttons in one DM, each a separate tracked link with its own click stats.
-- Follow gate. Optionally require a follow before you hand over the link. The DM asks the commenter to follow and tap a button; on tap, Slipnote checks Meta's `is_user_follow_business` flag and only sends the link once they follow, re-prompting until then. It fails open (sends the link anyway) when Instagram does not return follow status, so a real follower is never trapped.
-- Personalization. Use `{username}` in your message to greet the commenter by name.
-- Per-account rate limiting. Stays under Meta's documented cap of 750 private replies per hour, and queues the overflow instead of dropping it.
-- Multiple Instagram accounts. Connect several professional accounts under one workspace, each with its own limits.
-- Workspaces and roles. Owner, admin, and member roles with invite links, useful if you run this for clients.
-- Campaign templates. Start from a preset instead of a blank form.
-- Inbox. Read your Instagram DM conversations and reply from the dashboard, inside Meta's 24-hour messaging window. Cached so it loads instantly on repeat visits.
-- DM logs. Every send, skip, and failure is logged with a reason.
-- Self-comment filtering. Your own comments never trigger a reply, since Meta rejects DMing yourself anyway.
+**Answers.** A keyword in a comment, a DM, a Story reply, a Story mention, a comment during a Live, an `ig.me` link or
+a click on an ad starts a campaign. The person gets a public reply under their comment and a DM: text, up to three
+link buttons, files, cards, quick replies, a follow gate, an email or phone question, and follow-ups inside
+Instagram's 24-hour window. Typos in the keyword still match. Smart replies can answer a sentence or a question in
+your own voice, with your approval on the first ones.
+
+**Keeps to Meta's rules for you.** One private reply per comment, 750 an hour per account with the overflow queued,
+the 24-hour window enforced on every send, and nothing ever sent to someone who did not write first.
+
+**Knows where every lead came from.** This is the part the paid tools do not have. Every comment, reply, DM, tap,
+follow check, click and captured email is one event on a single chain, tied to the post, the keyword, the campaign,
+the partner link and the UTM tags, and to one person across your accounts. Each link carries that person's own
+handle, so a click is theirs and Instagram's link-preview fetch is not counted as one. When your site reports a
+lead or a sale back, it lands on the reel and the keyword that started it: the funnel shows comments, replies, DMs,
+clicks, emails, leads and revenue per post, per keyword, per campaign and per partner. Webhooks carry the whole
+chain. [docs/provenance.md](docs/provenance.md) has the model and the payloads.
+
+**Tells you the truth about the connection.** Settings asks Instagram, when you open it, whether it accepts your
+sign-in and is sending your comments and messages, and shows when something last arrived: proven, not proven yet, or
+not working, with the next step.
+
+**Runs with or without you.** Everything you can do in the app, an agent can do through the REST API (`/api/v1`),
+MCP (`/mcp`) or the `slipnote` CLI, with scoped keys, a hold on anything that sends or deletes until you confirm it,
+and a log of what each agent changed. It installs as an app on your phone and can notify you when a reply fails.
+
+**Is yours.** Several Instagram accounts in one workspace, teammates with roles, an inbox, a delivery log with the
+reason for every skip and failure, CSV export, HubSpot, Google Sheets and Meta's Conversions API, on your own server.
+
+### Everything, from the code
+
+This list is written from the code and checked by the tests, so it cannot fall behind.
+
+<!-- generated:capabilities:start (npm run readme) -->
+65 capabilities, each one available in the app, over REST (`/api/v1`), over MCP (`/mcp`) and in the `slipnote` CLI:
+
+- **Campaigns** (10): List campaigns (`list_automations`); Read one campaign (`get_automation`); Create a campaign (`create_automation`); Change a campaign (`update_automation`); Delete a campaign (`delete_automation`); Restore a deleted campaign (`restore_automation`); Recently deleted (`list_deleted_automations`); Draft a campaign from a sentence (`draft_automation`); Import campaigns (`import_automations`); Upload a file (`upload_media`).
+- **Insights** (8): Dashboard numbers (`get_stats`); What happened (`get_summary`); List keywords (`list_keywords`); Funnel by post, keyword, campaign, partner or link (`get_funnel`); One person's journey (`get_journey`); The event trail (`list_events`); Report a conversion (`record_conversion`); Post performance overview (`get_overview`).
+- **Accounts** (9): Is this account really connected? (`check_connection`); List Instagram accounts (`list_accounts`); Read account settings (`get_account`); Change account settings (`update_account`); Reconnect comment delivery (`resubscribe_account`); Link to connect an account (`get_connect_link`); Disconnect an account (`disconnect_account`); Instagram profile (`get_profile`); List posts (`list_posts`).
+- **Inbox** (6): List conversations (`list_conversations`); Read a conversation (`get_conversation`); Pause automation or assign a person (`update_conversation`); Send a DM reply (`send_dm`); Replies waiting for an OK (`list_smart_replies`); Approve or reject a reply (`review_smart_reply`).
+- **People** (3): Find people (`list_contacts`); Export people as CSV (`export_contacts`); List captured emails and phones (`list_leads`).
+- **Activity** (2): Message log (`list_logs`); Health check (`get_diagnostics`).
+- **Broadcasts** (2): List broadcasts (`list_broadcasts`); Send a broadcast (`send_broadcast`).
+- **Team** (6): Team members (`list_members`); Invite a team member (`invite_member`); Change a member's role (`update_member_role`); Remove a member or invitation (`remove_member`); Integrations (`get_integrations`); Change integrations (`update_integrations`).
+- **Agents** (13): Proposals waiting for a confirm (`list_holds`); Confirm a held action (`confirm_hold`); Cancel a held action (`cancel_hold`); What agents did (`list_agent_activity`); API keys (`list_api_keys`); Make an API key (`create_api_key`); Revoke an API key (`revoke_api_key`); Webhook endpoints (`list_webhooks`); Add a webhook endpoint (`create_webhook`); Change a webhook endpoint (`update_webhook`); Remove a webhook endpoint (`delete_webhook`); Webhook delivery log (`list_webhook_deliveries`); Send a test event (`test_webhook`).
+- **Notifications** (6): Notification settings (`get_notification_preferences`); Change notification settings (`set_notification_preferences`); Devices that get notifications (`list_notification_devices`); Sign a device up for notifications (`add_notification_device`); Stop notifications on a device (`remove_notification_device`); Send a test notification (`send_test_notification`).
+
+**Events recorded on the spine** (17): `comment.received`, `comment.matched`, `message.received`, `message.matched`, `reply.sent`, `dm.sent`, `dm.failed`, `dm.skipped`, `button.tapped`, `follow.confirmed`, `follow.missing`, `slip.issued`, `link.previewed`, `link.clicked`, `lead.captured`, `conversion.recorded`, `person.merged`.
+
+**Signed webhook events** (6): `comment.matched`, `dm.sent`, `dm.failed`, `lead.captured`, `link.opened`, `conversion.recorded`.
+<!-- generated:capabilities:end -->
 
 ## How it works
 
 1. Someone comments on your Instagram post or reel, or DMs you, or replies to your Story.
-2. Meta sends a webhook to your Slipnote instance.
-3. Slipnote checks the text against your active campaigns.
+2. Meta sends a webhook to your Slipnote instance. A sweep also reads recent comments, so one that Meta failed to deliver is still answered.
+3. Slipnote records the comment with its post, and checks the text against your active campaigns.
 4. On a keyword match, it queues a job.
-5. A background worker sends the private reply, and the public reply if you enabled one.
+5. A background worker sends the public reply and the private reply, each recorded as an event on the same chain.
+6. The link in the DM carries that person's handle. A click, and whatever your site reports back, joins the chain.
 
 The web app receives the webhook and serves the dashboard. A separate worker process does the sending, because the send has to survive rate limits and retries. Both talk to the same Postgres and Redis.
 
 ## Quick start
 
-You need a few free accounts before anything works: a Meta developer app, a Resend account for login emails, and somewhere to host (Vercel for the web app, Railway for the worker plus Postgres and Redis). The Instagram account you connect has to be a Business or Creator account, not a personal one.
+You need a few free accounts before anything works: a Meta developer app, a Resend account (or any SMTP server) for login emails, and somewhere to host. Either Vercel for the web app with a small always-on machine for the worker, Postgres and Redis, or one server running everything from `docker-compose.dokploy.yml` ([docs/deploy-dokploy.md](docs/deploy-dokploy.md)). The Instagram account you connect has to be a Business or Creator account, not a personal one.
 
 The honest version: the code deploys in minutes, but the Meta app setup is the part that takes real time. Read [docs/setup.md](docs/setup.md) before you start. It is the single setup guide, covering hosting, your domain, the environment, and every Meta wrong turn so you do not have to find them yourself.
 
@@ -79,7 +116,7 @@ npm run worker            # in a second terminal, this sends the DMs
 
 Two processes, always. `npm run dev` serves the app and receives webhooks. `npm run worker` is what actually sends the messages. If comments come in and no DM ever arrives, the worker is the first thing to check.
 
-Full environment variables and the production layout are in [docs/setup.md](docs/setup.md).
+Full environment variables and the production layout are in [docs/setup.md](docs/setup.md). Checks: `npm run typecheck`, `npm run lint`, `npm test`, and `npm run spine:check` against a scratch Postgres. An instance first set up as OpenReply: [docs/migrations/rename-database.md](docs/migrations/rename-database.md).
 
 ## Set it up with your AI assistant
 
@@ -92,7 +129,7 @@ If you use Claude Code, Cursor, or a similar tool, the Meta setup is a lot faste
 - BullMQ on Redis for the send queue and the worker
 - Auth.js (NextAuth) with email magic links through Resend
 - Tailwind CSS for the interface
-- The official Instagram API with Instagram Login
+- The official Instagram API, with Instagram Login or Meta's newer Unified Login (new Meta apps get the second)
 
 For the complete stack — application libraries, the two runtime processes, and the free services this runs on (Vercel, Neon, Redis Cloud, an Oracle Cloud always-free VM for the worker, Resend, Meta) — see [docs/stack.md](docs/stack.md).
 

@@ -100,6 +100,8 @@ model Workspace {
   heldActions       HeldAction[]
   idempotencyKeys   IdempotencyRecord[]
   webhookEndpoints  WebhookEndpoint[]
+  journeyEvents     JourneyEvent[]
+  people            Person[]
 
   @@index([ownerId])
 }
@@ -839,4 +841,84 @@ model NotificationPreference {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One human, across accounts and identities. An Instagram-scoped id differs per
+/// account, so the same person commenting on two accounts is two ids; a shared
+/// username, email or phone folds them into one Person (lib/spine/person.ts).
+model Person {
+  id          String   @id @default(cuid())
+  workspaceId String
+  /// Set when this person was folded into another; the survivor's id.
+  mergedIntoId String?
+  createdAt   DateTime @default(now())
+
+  workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  identities PersonIdentity[]
+
+  @@index([workspaceId])
+}
+
+/// kind: "igsid" (value "<account row id>:<igsid>"), "username", "email", "phone", "slip", "external".
+model PersonIdentity {
+  id          String   @id @default(cuid())
+  workspaceId String
+  personId    String
+  kind        String
+  value       String
+  createdAt   DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, value])
+  @@index([personId])
+}
+
+/// The event spine (lib/spine). Every comment, reply, DM, tap, follow check,
+/// click, captured email and reported sale is one row, written once (key),
+/// carrying where it came from: the post, the keyword, the campaign, the
+/// partner, the UTM tags, and the event that caused it.
+model JourneyEvent {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  type               String
+  /// One real-world fact, one key: a second write is a no-op.
+  key                String
+  occurredAt         DateTime
+  recordedAt         DateTime @default(now())
+  /// Who did it: person, system, owner, agent:<name>, external:<source>.
+  actor              String
+  /// How we learned it: meta.webhook, meta.poll, worker, redirect, api, backfill.
+  origin             String
+  instagramAccountId String?
+  personId           String?
+  /// The event that caused this one, and the first event of its journey.
+  parentId           String?
+  rootId             String?
+  automationId       String?
+  keyword            String?
+  mediaId            String?
+  mediaKind          String?
+  mediaPermalink     String?
+  partner            String?
+  utmSource          String?
+  utmMedium          String?
+  utmCampaign        String?
+  utmContent         String?
+  utmTerm            String?
+  /// The person's link handle for this campaign (lib/spine/links.ts).
+  slip               String?
+  valueCents         Int?
+  currency           String?
+  data               Json     @default("{}")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, key])
+  @@index([workspaceId, type, occurredAt])
+  @@index([workspaceId, personId, occurredAt])
+  @@index([workspaceId, automationId, occurredAt])
+  @@index([workspaceId, mediaId])
+  @@index([workspaceId, slip])
+  @@index([rootId])
 }

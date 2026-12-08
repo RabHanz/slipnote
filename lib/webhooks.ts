@@ -10,7 +10,7 @@ import { postToPublicUrl } from "@/lib/net/public-url";
  * tried once at once, then retried with backoff by the agent-housekeeping cron,
  * and readable as a delivery log (list_webhook_deliveries).
  */
-export const WEBHOOK_EVENTS = ["comment.matched", "dm.sent", "dm.failed", "lead.captured", "link.opened"] as const;
+export const WEBHOOK_EVENTS = ["comment.matched", "dm.sent", "dm.failed", "lead.captured", "link.opened", "conversion.recorded"] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 /** Backoff after each failed attempt; after the last one the delivery is marked failed. */

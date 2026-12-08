@@ -66,7 +66,8 @@ describe("conditions, HTTP step, shared values", () => {
 
   it("leaves a campaign without steps alone, with no database reads", async () => {
     const plain = { ...base, dmMessage: "Here you go" };
-    expect(await prepareForContact(plain, "u1")).toBe(plain);
+    // Same campaign back; only its links gain this person's slip.
+    expect(await prepareForContact(plain, "u1")).toMatchObject({ id: plain.id, dmMessage: "Here you go" });
     expect(mockPrisma.contact.findUnique).not.toHaveBeenCalled();
   });
 });

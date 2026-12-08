@@ -109,7 +109,7 @@ export default function IntegrationsPage() {
         <p className="text-xs text-muted">
           Each email or phone someone sends you becomes a HubSpot contact. Paste a private app token with
           the contacts write scope (HubSpot → Settings → Integrations → Private apps).{" "}
-          {data.hubspotConnected ? "Connected." : "Not connected."}
+          {data.hubspotConnected ? "On." : "Not set up."}
         </p>
         <input type="password" value={hubspot} onChange={(e) => setHubspot(e.target.value)} placeholder="pat-…" className={input} aria-label="HubSpot token" />
         <div className="flex gap-2">
@@ -129,7 +129,7 @@ export default function IntegrationsPage() {
         <p className="text-xs text-muted">
           Each lead becomes a row: time, campaign, username, Instagram id, kind, answer. Create a service
           account in Google Cloud with the Sheets API on, share the sheet with its email as an editor,
-          and paste its JSON key here. {data.sheetsConnected ? "Connected." : "Not connected."}
+          and paste its JSON key here. {data.sheetsConnected ? "On." : "Not set up."}
         </p>
         <input value={sheetId} onChange={(e) => setSheetId(e.target.value)} placeholder="Sheet id from its URL" className={input} aria-label="Sheet id" />
         <textarea value={sheetKey} onChange={(e) => setSheetKey(e.target.value)} placeholder='{"type": "service_account", …}' rows={3} className={`${input} resize-none font-mono text-xs`} aria-label="Service account key" />

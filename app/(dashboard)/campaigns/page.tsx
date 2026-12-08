@@ -55,6 +55,7 @@ interface Campaign {
     _count: { clicks: number };
   }>;
   analytics: {
+    runs: number;
     sent: number;
     skipped: number;
     failed: number;
@@ -311,7 +312,7 @@ export default function CampaignsPage() {
             {filtered.length !== automations.length
               ? ` of ${automations.length}`
               : ""}{" "}
-            keyword{automations.length !== 1 ? "s" : ""} on your posts
+            keyword{automations.length !== 1 ? "s" : ""}, {automations.filter((a) => a.isActive).length} listening
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -505,7 +506,7 @@ export default function CampaignsPage() {
                 {/* Stats */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-zinc-500">
                   <span className="font-medium text-foreground">
-                    {auto._count.dmLogs} runs
+                    {auto.analytics.runs} runs
                   </span>
                   <span>·</span>
                   <span className="font-medium text-foreground">

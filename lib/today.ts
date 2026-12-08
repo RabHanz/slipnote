@@ -22,7 +22,7 @@ export function weekSentence(stats: TodayInput): string {
         : "Add a keyword to a post to start."
     }`;
   }
-  return `${plural(matched, "person", "people")} commented a keyword. ${sent} got their note. ${plural(
+  return `${plural(matched, "comment", "comments")} hit a keyword. ${plural(sent, "note", "notes")} went out. ${plural(
     clicks,
     "link was opened",
     "links were opened"

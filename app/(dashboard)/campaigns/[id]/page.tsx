@@ -177,7 +177,7 @@ export default function CampaignDetailPage() {
             href="/campaigns"
             className="text-sm text-muted hover:text-foreground"
           >
-            &larr; Campaigns
+            &larr; Keywords
           </Link>
         </div>
         <div className="flex items-center gap-2">

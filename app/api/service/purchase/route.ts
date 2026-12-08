@@ -11,6 +11,7 @@ import { serviceAuthLogLine, verifyServiceToken } from "@/lib/service-auth";
 import { decryptToken } from "@/lib/meta/oauth";
 import { sendCapiEvent } from "@/lib/integrations";
 import { tagContact } from "@/lib/contacts";
+import { recordConversion } from "@/lib/spine/conversions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,8 @@ const bodySchema = z
     igsid: z.string().min(1).max(64),
     value: z.number().nonnegative(),
     currency: z.string().length(3),
+    /** Your own id for this sale (an order or payment id). The same id twice is one sale. */
+    external_id: z.string().min(1).max(200).optional(),
   })
   .strict();
 
@@ -44,6 +47,21 @@ export async function POST(request: NextRequest) {
   if (!account) return NextResponse.json({ success: false, error: "instagram_account_not_connected" }, { status: 400 });
 
   await tagContact(account.id, body.igsid, ["customer"]);
+  // On the spine too, so the sale shows on the post and keyword that started the conversation.
+  const cents = Math.round(body.value * 100);
+  await recordConversion(
+    body.workspace_id,
+    {
+      kind: "purchase",
+      source: "service",
+      // No id from the caller: the same person, amount and day is taken as the same sale.
+      external_id: body.external_id ?? `${account.id}:${body.igsid}:${cents}:${new Date().toISOString().slice(0, 10)}`,
+      value_cents: cents,
+      currency: body.currency,
+    },
+    "external:service",
+    { instagramAccountId: account.id, igsid: body.igsid }
+  );
   if (!account.capiDatasetId || !account.capiAccessToken) {
     return NextResponse.json({ success: true, data: { conversionsApi: "not_configured" } });
   }

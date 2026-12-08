@@ -830,6 +830,14 @@ async function postSubscribedFields(
   return handleResponse(response);
 }
 
+/** What Instagram says it will send us for this account right now. A read: it changes nothing. */
+export async function getSubscribedFields(instagramAccountId: string, accessToken: string): Promise<string[]> {
+  const url = new URL(`${instagramGraphBase()}/${instagramAccountId}/subscribed_apps`);
+  const response = await fetch(url.toString(), { headers: { Authorization: `Bearer ${accessToken}` } });
+  const body = await handleResponse<{ data?: Array<{ subscribed_fields?: string[] }> }>(response);
+  return [...new Set((body.data ?? []).flatMap((app) => app.subscribed_fields ?? []))];
+}
+
 export async function subscribeInstagramAccountToWebhooks(
   instagramAccountId: string,
   accessToken: string

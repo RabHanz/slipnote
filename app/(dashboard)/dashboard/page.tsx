@@ -107,7 +107,7 @@ export default function TodayPage() {
         <div className="max-lg:order-1">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="label-mono">
-              Last 7 days{stats.userName ? `, ${stats.userName}` : ""}
+              Last 7 days
             </p>
             {stats.instagramAccounts.length > 1 && (
               <AccountSelect

@@ -51,6 +51,40 @@ async function mediaInfo(accessToken: string, mediaId: string) {
 }
 const postTopic = async (accessToken: string, mediaId: string) => (await mediaInfo(accessToken, mediaId)).caption;
 
+/** What kind of post a permalink points at; a Live has none. */
+export function mediaKindOf(permalink: string, live?: boolean): string | null {
+  if (live) return "live";
+  if (/\/reels?\//.test(permalink)) return "reel";
+  if (/\/p\//.test(permalink)) return "post";
+  if (/\/tv\//.test(permalink)) return "video";
+  return null;
+}
+
+/** The follow gate's answer, kept: who was checked, for which campaign, and what Instagram said. */
+async function followStatus(
+  automation: { id: string; workspaceId: string; instagramAccountId: string },
+  accessToken: string,
+  igsid: string
+): Promise<boolean | null> {
+  const follows = await getUserFollowStatus(accessToken, igsid);
+  if (follows !== null && follows !== undefined) {
+    const now = new Date();
+    await recordEvent({
+      workspaceId: automation.workspaceId,
+      type: follows ? "follow.confirmed" : "follow.missing",
+      // One per answer per hour: someone tapping "I'm following" ten times is one fact.
+      key: `follow:${automation.id}:${igsid}:${follows ? "yes" : "no"}:${now.toISOString().slice(0, 13)}`,
+      occurredAt: now,
+      actor: "system",
+      origin: "worker",
+      instagramAccountId: automation.instagramAccountId,
+      automationId: automation.id,
+      igsid,
+    });
+  }
+  return follows;
+}
+
 /**
  * A campaign armed ahead of its post: the post must be newer than postsAfter
  * and, when asked, carry one of the keywords in its caption. Unknown post: no.
@@ -179,7 +213,8 @@ import {
   renderMessageWithTracking,
   renderMessageWithoutLink,
 } from "@/lib/tracking/message";
-import { publishEvent } from "@/lib/webhooks";
+import { recordEvent, settleSpine } from "@/lib/spine/record";
+import { issueSlip } from "@/lib/spine/slip";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -329,8 +364,8 @@ type SentCampaign = {
   instagramAccount: { username?: string; outgoingWebhookUrl?: string | null };
 };
 
-/** After a DM went: tag the person and tell the owner's webhook. Never throws. */
-async function afterSent(automation: SentCampaign, igsid: string, username: string | null, data?: Record<string, unknown>) {
+/** After a DM went: tag the person. Never throws. */
+async function afterSent(automation: SentCampaign, igsid: string) {
   try {
     if (automation.addTags?.length || automation.removeTags?.length) {
       await tagContact(automation.instagramAccountId, igsid, automation.addTags ?? [], undefined, automation.removeTags ?? []);
@@ -338,15 +373,7 @@ async function afterSent(automation: SentCampaign, igsid: string, username: stri
   } catch (error) {
     console.log("[DM Worker] Tags not saved:", formatError(error));
   }
-  await emitEvent(automation.instagramAccount.outgoingWebhookUrl, {
-    event: "dm_sent",
-    account: automation.instagramAccount.username ?? "",
-    campaignId: automation.id,
-    campaignName: automation.name,
-    contactId: igsid,
-    username,
-    data,
-  }, automation.workspaceId);
+  // dm_sent is published by the event spine when the delivery log records the send (lib/spine/publish.ts).
 }
 
 type RevealAutomation = {
@@ -614,27 +641,27 @@ async function handleLeadAnswer(
       value,
       campaignName: automation.name,
     });
-    void publishEvent(automation.workspaceId, "lead.captured", {
-      campaign_id: automation.id,
-      instagram_account_id: automation.instagramAccountId,
-      contact_id: senderId,
-      username: commenterName ?? null,
-      kind,
-      value,
-    });
-    await emitEvent(automation.instagramAccount.outgoingWebhookUrl, {
-      event: "lead_captured",
-      account: automation.instagramAccount.username,
-      campaignId: automation.id,
-      campaignName: automation.name,
-      contactId: senderId,
+    // Recorded once per lead; the spine publishes lead.captured and lead_captured with the whole chain behind it.
+    await settleSpine();
+    await recordEvent({
+      workspaceId: automation.workspaceId,
+      type: "lead.captured",
+      key: `lead:${lead.id}`,
+      occurredAt: new Date(),
+      actor: "person",
+      origin: "worker",
+      instagramAccountId: automation.instagramAccountId,
+      automationId: automation.id,
+      igsid: senderId,
       username: commenterName,
-      data: { kind, value },
-    }, automation.workspaceId);
+      ...(kind === "email" ? { email: value } : { phone: value }),
+      data: { kind, value, lead_id: lead.id },
+    });
   }
 
-  await sendRevealDirectMessage(accessToken, automation, senderId, commenterName, "lead capture");
-  await afterReveal(accessToken, automation, senderId, commenterName);
+  const slipped = await issueSlip(automation, senderId);
+  await sendRevealDirectMessage(accessToken, slipped, senderId, commenterName, "lead capture");
+  await afterReveal(accessToken, slipped, senderId, commenterName);
 
   // The same link by email, in the account's look (Director, 17 Nov 2026).
   if (value && kind === "email" && leadId && automation.trackedLinks.length > 0) {
@@ -700,7 +727,7 @@ async function handleQuickReply(
     if (next) {
       const picked = await prepareForContact(pickVariant(await withCampaignEntitlements(await withFreeWindow(next))).automation, senderId);
       if (picked) await deliverOrAskForLead(accessToken, picked, senderId, null, "quick reply chain");
-      await afterSent(next, senderId, null, { trigger: "quick_reply", from: automation.id });
+      await afterSent(next, senderId);
     }
   }
   return true;
@@ -836,6 +863,32 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   } = job.data;
   const requeueAttempt = job.data.requeueAttempt ?? 0;
 
+  // Every comment is recorded with its post, matched or not: it is the top of the funnel.
+  const seenOn = await prisma.instagramAccount.findUnique({
+    where: { instagramId: instagramAccountId },
+    select: { id: true, workspaceId: true, accessToken: true },
+  });
+  if (seenOn) {
+    const post = seenOn.accessToken
+      ? await mediaInfo(decryptToken(seenOn.accessToken), mediaId).catch(() => ({ caption: "", permalink: "", timestamp: "" }))
+      : { caption: "", permalink: "", timestamp: "" };
+    await recordEvent({
+      workspaceId: seenOn.workspaceId,
+      type: "comment.received",
+      key: `comment:${commentId}`,
+      occurredAt: job.data.firstSeenAt ? new Date(job.data.firstSeenAt) : new Date(job.timestamp ?? Date.now()),
+      actor: "person",
+      origin: job.data.source === "POLLING" ? "meta.poll" : "meta.webhook",
+      instagramAccountId: seenOn.id,
+      igsid: commenterId,
+      username: commenterName ?? null,
+      mediaId: originalMediaId ?? mediaId,
+      mediaKind: mediaKindOf(post.permalink, job.data.live),
+      mediaPermalink: post.permalink || null,
+      data: { comment_id: commentId, comment_text: commentText, ...(originalMediaId ? { ad_media_id: mediaId } : {}) },
+    });
+  }
+
   // The owner is talking to this person by hand: stay out of it.
   if (await isAutomationPaused(instagramAccountId, commenterId)) return;
 
@@ -937,17 +990,6 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     const alreadyDmd = existingLog?.status === "SENT";
     const alreadyPublicReplied = Boolean(existingLog?.publicReplySentAt);
     const needsDm = !alreadyDmd;
-    if (!existingLog) {
-      void publishEvent(automation.workspaceId, "comment.matched", {
-        campaign_id: automation.id,
-        instagram_account_id: automation.instagramAccountId,
-        comment_id: commentId,
-        commenter_id: commenterId,
-        commenter_name: commenterName ?? null,
-        comment_text: commentText,
-        keyword: matchResult.matchedKeyword ?? null,
-      });
-    }
 
     // Skip only when there is genuinely nothing left to do. A comment whose DM
     // already sent but whose public reply never posted (e.g. it hit a rate
@@ -1261,7 +1303,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
 
     let sendFollowPrompt = false;
     if (automation.requireFollow && !useOpeningDm) {
-      const alreadyFollows = await getUserFollowStatus(accessToken, commenterId);
+      const alreadyFollows = await followStatus(automation, accessToken, commenterId);
       sendFollowPrompt = alreadyFollows !== true;
     }
 
@@ -1413,7 +1455,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           variant,
         },
       });
-      await afterSent(automation, commenterId, commenterName ?? null, { trigger: job.data.live ? "live_comment" : "comment", commentText, variant });
+      await afterSent(automation, commenterId);
     } catch (error) {
       await releaseWorkspaceDMReservation(
         automation.workspaceId,
@@ -1661,7 +1703,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   // unverifiable (null), falls through and delivers the link — fail-open so a
   // real follower is never trapped.
   if ((isFollowCheck || fallback) && automation.requireFollow) {
-    const follows = await getUserFollowStatus(accessToken, userId);
+    const follows = await followStatus(automation, accessToken, userId);
     if (follows === false) {
       if (fallback) return;
       const promptText = renderMessageWithoutLink({
@@ -1718,7 +1760,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
     const { automation: version, variant } = pickVariant(await withCampaignEntitlements(await withFreeWindow(automation)));
     const picked = await prepareForContact(version, userId);
     if (picked) await deliverOrAskForLead(accessToken, picked, userId, commenterName, "postback");
-    await afterSent(automation, userId, commenterName, { trigger: "button_tap", variant });
+    await afterSent(automation, userId);
     await prisma.dmLog.upsert({
       where: {
         automationId_commentId: { automationId: automation.id, commentId: dedupeId },
@@ -1932,6 +1974,27 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const { instagramAccountId, messageId, messageText, senderId } = job.data;
   const kind = job.data.kind ?? "dm";
 
+  const heardOn = await prisma.instagramAccount.findUnique({
+    where: { instagramId: instagramAccountId },
+    select: { id: true, workspaceId: true },
+  });
+  if (heardOn) {
+    await recordEvent({
+      workspaceId: heardOn.workspaceId,
+      type: "message.received",
+      key: `msg:${messageId}`,
+      occurredAt: new Date(job.timestamp ?? Date.now()),
+      actor: "person",
+      origin: "meta.webhook",
+      instagramAccountId: heardOn.id,
+      igsid: senderId,
+      mediaKind: kind === "story_reply" || kind === "story_mention" ? "story" : null,
+      // An ig.me link's ref names who sent them: a collab partner, a placement.
+      partner: kind === "referral" || kind === "ad" ? (job.data.ref ?? null) : null,
+      data: { kind, message_id: messageId, ...(job.data.adId ? { ad_id: job.data.adId } : {}), ...(job.data.quickReplyPayload ? { quick_reply: true } : {}) },
+    });
+  }
+
   const { firstContact } = await recordInbound(instagramAccountId, senderId);
   if (await isAutomationPaused(instagramAccountId, senderId)) return;
 
@@ -2113,7 +2176,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     // anyone whose status the API happens not to resolve.
     let sendFollowPrompt = false;
     if (automation.requireFollow) {
-      const follows = await getUserFollowStatus(accessToken, senderId);
+      const follows = await followStatus(automation, accessToken, senderId);
       sendFollowPrompt = follows !== true;
     }
 
@@ -2188,7 +2251,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           variant,
         },
       });
-      await afterSent(automation, senderId, commenterName, { trigger: kind, messageText, variant });
+      await afterSent(automation, senderId);
     } catch (error) {
       await releaseWorkspaceDMReservation(
         automation.workspaceId,

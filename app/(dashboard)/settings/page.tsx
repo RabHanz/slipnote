@@ -1,5 +1,6 @@
 "use client";
 
+import ConnectionProof from "@/components/connection-proof";
 import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
@@ -160,7 +161,7 @@ export default function SettingsPage() {
             <div>
               <p className="text-sm font-medium text-foreground">Status</p>
               <p className="text-xs text-muted mt-0.5">
-                Comment webhooks and private replies depend on this connection.
+                Each account below says whether Instagram is really sending us its comments and messages.
               </p>
             </div>
             <span
@@ -170,7 +171,7 @@ export default function SettingsPage() {
                   : "bg-warning/10 text-warning"
               }`}
             >
-              {accounts.length > 0 ? "Connected" : "Not connected"}
+              {accounts.length > 0 ? "Signed in" : "Not connected"}
             </span>
           </div>
 
@@ -206,9 +207,9 @@ export default function SettingsPage() {
                     Token expires{" "}
                     {account.tokenExpiresAt
                       ? new Date(account.tokenExpiresAt).toLocaleDateString()
-                      : "never (business login)"}{" "}
-                    · {account.webhookSubscribed ? "Webhook ready" : "Webhook pending"}
+                      : "never (business login)"}
                   </p>
+                  <ConnectionProof accountId={account.id} />
                 </div>
                 <div className="flex flex-wrap gap-2">
                 <a

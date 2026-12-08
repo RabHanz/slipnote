@@ -16,6 +16,8 @@ interface DmLog {
   commenterId: string;
   commenterName: string | null;
   commentText: string;
+  kind: string;
+  postPermalink: string | null;
   status: string;
   errorMessage: string | null;
   createdAt: string;
@@ -141,8 +143,8 @@ export default function LogsPage() {
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-border text-left">
-                <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Commenter</th>
-                <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Comment</th>
+                <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Person</th>
+                <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">What they did</th>
                 <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Campaign</th>
                 <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Account</th>
                 <th className="px-4 py-4 text-xs font-semibold text-muted uppercase tracking-wider sm:px-6">Status</th>
@@ -177,7 +179,15 @@ export default function LogsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-4 max-w-[200px] sm:px-6">
-                      <span className="text-muted truncate block">{log.commentText}</span>
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-muted">{log.kind}</span>
+                      {(log.kind === "Comment" || log.kind === "Message") && (
+                        <span className="text-muted truncate block">{log.commentText}</span>
+                      )}
+                      {log.postPermalink && (
+                        <a href={log.postPermalink} target="_blank" rel="noreferrer" className="block truncate text-xs text-muted hover:underline">
+                          {log.postPermalink.replace(/^https?:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "")}
+                        </a>
+                      )}
                     </td>
                     <td className="px-4 py-4 sm:px-6">
                       <span className="text-muted">{log.automation.name}</span>

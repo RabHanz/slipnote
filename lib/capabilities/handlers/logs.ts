@@ -1,3 +1,4 @@
+import { triggerOf } from "@/lib/spine/project";
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { prisma } from "@/lib/db/client";
 import { DmStatus } from "@/app/generated/prisma/client";
@@ -47,10 +48,23 @@ export async function GET(ctx: CapabilityContext, input: Input) {
     prisma.dmLog.count({ where }),
   ]);
 
+  // What each row is (a comment, a DM, a button tap) and the post behind it, from the spine.
+  const events = await prisma.journeyEvent.findMany({
+    where: { workspaceId, key: { in: logs.map((l) => `match:${l.id}`) } },
+    select: { key: true, mediaPermalink: true, personId: true },
+  });
+  const byKey = new Map(events.map((e) => [e.key, e]));
+  const KIND = { comment: "Comment", message: "Message", tap: "Button tap", files_tap: "Files tap" } as const;
+
   return json({
     success: true,
     data: {
-      logs,
+      logs: logs.map((l) => ({
+        ...l,
+        kind: KIND[triggerOf(l.commentId).kind],
+        postPermalink: byKey.get(`match:${l.id}`)?.mediaPermalink ?? null,
+        personId: byKey.get(`match:${l.id}`)?.personId ?? null,
+      })),
       pagination: {
         page,
         limit,

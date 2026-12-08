@@ -6,6 +6,7 @@ import type { AccountOption } from "@/components/account-select";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
 
 interface SettingsData {
+  dmsSentMonth: number;
   workspace: {
     name: string;
     dmsSentThisPeriod: number;
@@ -405,7 +406,7 @@ export default function SettingsPage() {
             </p>
           </div>
           <span className="text-sm font-semibold text-foreground">
-            {data?.workspace.dmsSentThisPeriod ?? 0}
+            {data?.dmsSentMonth ?? 0}
           </span>
         </div>
       </section>

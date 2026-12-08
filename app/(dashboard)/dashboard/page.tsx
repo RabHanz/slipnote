@@ -7,6 +7,7 @@
  * chart of notes sent, and the latest comment-to-DM exchanges.
  */
 
+import ActivityThreads, { type ActivityThread } from "@/components/activity-threads";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
@@ -38,15 +39,7 @@ interface TodayStats {
     leads: number;
   };
   pendingApprovals: number;
-  recentLogs: Array<{
-    id: string;
-    commenterName: string | null;
-    commentText: string;
-    matchedKeyword: string | null;
-    status: string;
-    createdAt: string;
-    automation: { name: string };
-  }>;
+  activity: ActivityThread[];
 }
 
 const plural = (n: number, one: string, many: string) =>
@@ -62,21 +55,17 @@ function ago(iso: string): string {
   return `${Math.round(minutes / 1440)}d`;
 }
 
-const outcome: Record<string, { label: string; tone: string }> = {
-  SENT: { label: "note sent", tone: "text-foreground" },
-  PENDING: { label: "sending", tone: "text-muted" },
-  FAILED: { label: "failed", tone: "text-accent" },
-};
-
 export default function TodayPage() {
   const [stats, setStats] = useState<TodayStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAccountId, setSelectedAccountId] = useState("all");
+  const [commentsOnly, setCommentsOnly] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (selectedAccountId !== "all")
       params.set("instagramAccountId", selectedAccountId);
+    if (commentsOnly) params.set("only", "comments");
     fetch(`/api/dashboard/stats${params.size ? `?${params}` : ""}`)
       .then((r) => r.json())
       .then((data) => {
@@ -84,7 +73,7 @@ export default function TodayPage() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, [selectedAccountId]);
+  }, [selectedAccountId, commentsOnly]);
 
   if (loading || !stats) {
     return (
@@ -126,58 +115,12 @@ export default function TodayPage() {
         <div className="min-w-0 max-lg:order-3">
           <Chart days={stats.days} />
 
-          <h2 className="label-mono mt-12 border-b border-foreground pb-2">
-            Latest comments
-          </h2>
-          {stats.recentLogs.length === 0 ? (
-            <p className="py-6 text-sm text-muted">
-              When someone comments one of your keywords, the comment and the
-              note it got show up here.
-            </p>
-          ) : (
-            <ol>
-              {stats.recentLogs.slice(0, 8).map((log) => {
-                const o = outcome[log.status] ?? {
-                  label: "skipped",
-                  tone: "text-muted",
-                };
-                return (
-                  <li
-                    key={log.id}
-                    className="grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-0.5 border-b border-border py-3 sm:grid-cols-[minmax(0,1.2fr)_1.25rem_minmax(0,1fr)_2.5rem]"
-                  >
-                    <p className="min-w-0 truncate">
-                      <span className="font-display text-lg">
-                        &ldquo;{log.commentText}&rdquo;
-                      </span>{" "}
-                      <span className="text-sm text-muted">
-                        @{log.commenterName ?? "someone"}
-                      </span>
-                    </p>
-                    <span
-                      aria-hidden="true"
-                      className="hidden text-accent sm:block"
-                    >
-                      →
-                    </span>
-                    <p
-                      className={`min-w-0 truncate text-sm ${o.tone} max-sm:order-3 max-sm:col-span-2`}
-                    >
-                      {log.automation.name}, {o.label}
-                    </p>
-                    <span className="label-mono text-right">
-                      {ago(log.createdAt)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          <ActivityThreads threads={stats.activity} commentsOnly={commentsOnly} onCommentsOnly={setCommentsOnly} />
           <Link
             href="/logs"
             className="mt-3 inline-block text-sm text-accent hover:underline"
           >
-            Every comment and what it got
+            Every delivery, with its reason
           </Link>
         </div>
       </section>
@@ -276,8 +219,8 @@ function Lede({ stats }: { stats: TodayStats }) {
   }
   return (
     <p className="mt-3 font-display text-4xl leading-[1.05] sm:text-6xl">
-      {plural(matched, "person", "people")} commented a keyword.{" "}
-      <span className="text-accent">{sent} got their note.</span>{" "}
+      {plural(matched, "comment", "comments")} hit a keyword.{" "}
+      <span className="text-accent">{plural(sent, "note", "notes")} went out.</span>{" "}
       {plural(clicks, "link was opened", "links were opened")}
       {leads > 0 ? `, ${plural(leads, "email", "emails")} came back.` : "."}
     </p>

@@ -1,240 +1,93 @@
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { prisma } from "@/lib/db/client";
-import {
-  calculateCtr,
-  normalizeTopKeywords,
-  summarizeDmStatuses,
-} from "@/lib/tracking/analytics";
+import { activity, dailyTotals, totals, totalsBy } from "@/lib/spine/read";
+import { calculateCtr } from "@/lib/tracking/analytics";
 
+/**
+ * The numbers behind Today. Every count comes from the event spine through
+ * lib/spine/read.ts, the same definitions the Keywords list, the Funnel and
+ * the Delivery log use, so the screens agree. A button tap is a tap here,
+ * never a comment.
+ */
 export async function GET(ctx: CapabilityContext, input: Input) {
   const workspaceId = ctx.workspaceId;
-
   const userId = ctx.userId;
 
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const weekStart = new Date(todayStart);
-  weekStart.setDate(weekStart.getDate() - 7);
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const fortnightStart = new Date(todayStart);
   fortnightStart.setDate(fortnightStart.getDate() - 13);
   // Today and the six days before it: the "this week" the home page reports.
   const sevenDayStart = new Date(todayStart);
   sevenDayStart.setDate(sevenDayStart.getDate() - 6);
-  const requestedInstagramAccountId =
-    (input["instagramAccountId"] ?? null);
-  const selectedAccountId =
-    requestedInstagramAccountId && requestedInstagramAccountId !== "all"
-      ? requestedInstagramAccountId
-      : null;
-  const accountFilter = selectedAccountId
-    ? { instagramAccountId: selectedAccountId }
-    : {};
 
-  const [
-    workspace,
-    instagramAccount,
-    instagramAccounts,
-    totalAutomations,
-    activeAutomations,
-    dmsSentToday,
-    dmsSentWeek,
-    dmsSentMonth,
-    totalDMs,
-    dmStatusCountsThisMonth,
-    clicksThisMonth,
-    totalClicks,
-    topKeywordRows,
-    recentLogs,
-    user,
-    contactRows,
-    recentRows,
-    pendingApprovals,
-    leadsWeek,
-    clicksWeek,
-  ] = await Promise.all([
-    prisma.workspace.findUnique({
-      where: { id: workspaceId },
-      select: {
-        name: true,
-        dmsSentThisPeriod: true,
-      },
-    }),
-    prisma.instagramAccount.findFirst({
-      where: { workspaceId },
-      orderBy: { connectedAt: "desc" },
-      select: {
-        id: true,
-        username: true,
-        instagramId: true,
-        tokenExpiresAt: true,
-        webhookSubscribed: true,
-      },
-    }),
-    prisma.instagramAccount.findMany({
-      where: { workspaceId },
-      orderBy: { connectedAt: "desc" },
-      select: {
-        id: true,
-        username: true,
-        instagramId: true,
-        name: true,
-        tokenExpiresAt: true,
-        webhookSubscribed: true,
-      },
-    }),
-    prisma.automation.count({ where: { workspaceId, deletedAt: null, ...accountFilter } }),
-    prisma.automation.count({
-      where: { workspaceId, isActive: true, deletedAt: null, ...accountFilter },
-    }),
-    prisma.dmLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: todayStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.dmLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: weekStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.dmLog.count({
-      where: {
-        workspaceId,
-        status: "SENT",
-        createdAt: { gte: monthStart },
-        ...accountFilter,
-      },
-    }),
-    prisma.dmLog.count({
-      where: { workspaceId, status: "SENT", ...accountFilter },
-    }),
-    prisma.dmLog.groupBy({
-      by: ["status"],
-      where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
-      _count: { _all: true },
-    }),
-    prisma.linkClick.count({
-      where: { workspaceId, createdAt: { gte: monthStart }, ...accountFilter },
-    }),
-    prisma.linkClick.count({ where: { workspaceId, ...accountFilter } }),
-    prisma.dmLog.groupBy({
-      by: ["matchedKeyword"],
-      where: { workspaceId, matchedKeyword: { not: null }, ...accountFilter },
-      _count: { _all: true },
-    }),
-    prisma.dmLog.findMany({
-      where: { workspaceId, ...accountFilter },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      include: {
-        automation: { select: { name: true } },
-        instagramAccount: { select: { username: true } },
-      },
-    }),
-    userId
-      ? prisma.user.findUnique({
-          where: { id: userId },
-          select: { name: true, email: true },
-        })
-      : Promise.resolve(null),
-    // Distinct people who have interacted, counted as "contacts".
-    prisma.dmLog.findMany({
-      where: { workspaceId, ...accountFilter },
-      distinct: ["commenterId"],
-      select: { commenterId: true },
-    }),
-    // Every matched comment of the last 14 days, bucketed per day below.
-    prisma.dmLog.findMany({
-      where: { workspaceId, createdAt: { gte: fortnightStart }, ...accountFilter },
-      select: { createdAt: true, status: true },
-    }),
-    prisma.smartReply.count({
-      where: { workspaceId, status: "PENDING_APPROVAL", ...accountFilter },
-    }),
-    prisma.lead.count({
-      where: { workspaceId, createdAt: { gte: sevenDayStart }, ...accountFilter },
-    }),
-    prisma.linkClick.count({
-      where: { workspaceId, createdAt: { gte: sevenDayStart }, ...accountFilter },
-    }),
-  ]);
+  const requested = input["instagramAccountId"] ?? null;
+  const selectedAccountId = requested && requested !== "all" ? requested : null;
+  const accountFilter = selectedAccountId ? { instagramAccountId: selectedAccountId } : {};
+  const scope = { workspaceId, instagramAccountId: selectedAccountId };
 
-  const days = Array.from({ length: 14 }, (_, i) => {
-    const day = new Date(fortnightStart);
-    day.setDate(day.getDate() + i);
-    return { date: day.toISOString(), sent: 0, failed: 0, matched: 0 };
-  });
-  for (const row of recentRows) {
-    const index = Math.floor(
-      (row.createdAt.getTime() - fortnightStart.getTime()) / 86_400_000
-    );
-    const day = days[Math.min(Math.max(index, 0), 13)];
-    day.matched += 1;
-    if (row.status === "SENT") day.sent += 1;
-    if (row.status === "FAILED") day.failed += 1;
-  }
+  const [workspace, instagramAccounts, totalAutomations, activeAutomations, user, people, pendingApprovals, all, month, today, days, byKeyword, threads] =
+    await Promise.all([
+      prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true, dmsSentThisPeriod: true } }),
+      prisma.instagramAccount.findMany({
+        where: { workspaceId },
+        orderBy: { connectedAt: "desc" },
+        select: { id: true, username: true, instagramId: true, name: true, tokenExpiresAt: true, webhookSubscribed: true },
+      }),
+      prisma.automation.count({ where: { workspaceId, deletedAt: null, ...accountFilter } }),
+      prisma.automation.count({ where: { workspaceId, isActive: true, deletedAt: null, ...accountFilter } }),
+      userId ? prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }) : Promise.resolve(null),
+      prisma.journeyEvent.findMany({
+        where: { workspaceId, personId: { not: null }, ...accountFilter },
+        distinct: ["personId"],
+        select: { personId: true },
+      }),
+      prisma.smartReply.count({ where: { workspaceId, status: "PENDING_APPROVAL", ...accountFilter } }),
+      totals(scope),
+      totals({ ...scope, since: monthStart }),
+      totals({ ...scope, since: todayStart }),
+      dailyTotals({ ...scope, since: fortnightStart }, 14),
+      totalsBy("keyword", scope),
+      activity({ workspaceId, instagramAccountId: selectedAccountId, limit: 12, only: input["only"] === "comments" ? "comments" : null }),
+    ]);
+
   const lastWeek = days.slice(7);
-  const dailyDMs = lastWeek.map((d) => ({
-    date: new Date(d.date).toLocaleDateString("en-US", { weekday: "short" }),
-    count: d.sent,
-  }));
-
-  const monthlyStatusSummary = summarizeDmStatuses(
-    dmStatusCountsThisMonth.map((row) => ({
-      status: row.status,
-      _count: row._count._all,
-    }))
-  );
-  const topKeywords = normalizeTopKeywords(
-    topKeywordRows.map((row) => ({
-      matchedKeyword: row.matchedKeyword,
-      _count: row._count._all,
-    }))
-  );
-
-  const firstName =
-    user?.name?.trim().split(/\s+/)[0] ||
-    user?.email?.split("@")[0] ||
-    null;
+  const sum = (field: "matched" | "sent" | "failed" | "clicks" | "leads") => lastWeek.reduce((n, d) => n + d[field], 0);
+  const topKeywords = [...byKeyword.entries()]
+    .map(([keyword, t]) => ({ keyword: keyword.toUpperCase(), count: t.sent }))
+    .filter((k) => k.count > 0)
+    .sort((a, b) => b.count - a.count || a.keyword.localeCompare(b.keyword))
+    .slice(0, 10);
+  const firstName = user?.name?.trim().split(/\s+/)[0] || user?.email?.split("@")[0] || null;
 
   return json({
     success: true,
     data: {
       userName: firstName,
-      contactsCount: contactRows.length,
+      contactsCount: people.length,
       workspace,
-      instagramAccount,
+      instagramAccount: instagramAccounts[0] ?? null,
       instagramAccounts,
       selectedInstagramAccountId: selectedAccountId,
       totalAutomations,
       activeAutomations,
-      dmsSentToday,
-      dmsSentWeek,
-      dmsSentMonth,
-      dmsSkippedMonth: monthlyStatusSummary.skipped,
-      dmsFailedMonth: monthlyStatusSummary.failed,
-      totalDMs,
-      clicksThisMonth,
-      totalClicks,
-      ctrThisMonth: calculateCtr(clicksThisMonth, dmsSentMonth),
+      dmsSentToday: today.sent,
+      dmsSentWeek: sum("sent"),
+      dmsSentMonth: month.sent,
+      dmsSkippedMonth: month.skipped,
+      dmsFailedMonth: month.failed,
+      totalDMs: all.sent,
+      clicksThisMonth: month.clicks,
+      totalClicks: all.clicks,
+      ctrThisMonth: calculateCtr(month.clicks, month.sent),
       topKeywords,
-      dailyDMs,
-      recentLogs,
-      days,
-      week: {
-        matched: lastWeek.reduce((n, d) => n + d.matched, 0),
-        sent: lastWeek.reduce((n, d) => n + d.sent, 0),
-        failed: lastWeek.reduce((n, d) => n + d.failed, 0),
-        clicks: clicksWeek,
-        leads: leadsWeek,
-      },
+      dailyDMs: lastWeek.map((d) => ({ date: new Date(d.date).toLocaleDateString("en-US", { weekday: "short" }), count: d.sent })),
+      days: days.map((d) => ({ date: d.date, sent: d.sent, failed: d.failed, matched: d.matched })),
+      week: { matched: sum("matched"), sent: sum("sent"), failed: sum("failed"), clicks: sum("clicks"), leads: sum("leads") },
       pendingApprovals,
+      // What happened lately, as threads: the comment or message that started it, with every step under it.
+      activity: threads,
     },
   });
 }

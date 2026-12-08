@@ -14,6 +14,9 @@ interface LeadRow {
   value: string;
   campaign: string | null;
   emailSent: boolean;
+  keyword: string | null;
+  post: string | null;
+  partner: string | null;
 }
 
 export default function LeadsPage() {
@@ -39,7 +42,7 @@ export default function LeadsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold text-foreground">Leads</h1>
+          <h1 className="text-lg font-semibold text-foreground">People who left an email or phone</h1>
           <p className="text-xs text-muted">
             Emails and phone numbers people sent you to get a campaign&apos;s link.
           </p>
@@ -78,6 +81,7 @@ export default function LeadsPage() {
                 <th className="px-3 py-2 font-medium">When</th>
                 <th className="px-3 py-2 font-medium">Who</th>
                 <th className="px-3 py-2 font-medium">Email or phone</th>
+                <th className="px-3 py-2 font-medium">Came from</th>
                 <th className="px-3 py-2 font-medium">Campaign</th>
                 <th className="px-3 py-2 font-medium">Link emailed</th>
               </tr>
@@ -90,6 +94,16 @@ export default function LeadsPage() {
                   </td>
                   <td className="px-3 py-2">{l.username ? `@${l.username}` : "—"}</td>
                   <td className="px-3 py-2 font-medium text-foreground">{l.value}</td>
+                  <td className="px-3 py-2 text-muted">
+                    {l.keyword && <span className="font-mono text-foreground">{l.keyword.toUpperCase()}</span>}
+                    {l.post && (
+                      <a href={l.post} target="_blank" rel="noreferrer" className="block text-xs hover:underline">
+                        {l.post.replace(/^https?:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "")}
+                      </a>
+                    )}
+                    {l.partner && <span className="block text-xs">via {l.partner}</span>}
+                    {!l.keyword && !l.post && !l.partner && "—"}
+                  </td>
                   <td className="px-3 py-2 text-muted">{l.campaign ?? "—"}</td>
                   <td className="px-3 py-2 text-muted">
                     {l.kind === "email" ? (l.emailSent ? "Yes" : "Not yet") : "—"}

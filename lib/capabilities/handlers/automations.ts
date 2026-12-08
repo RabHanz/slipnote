@@ -1,3 +1,4 @@
+import { totalsBy } from "@/lib/spine/read";
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { z } from "zod";
 import { Prisma } from "@/app/generated/prisma/client";
@@ -263,17 +264,9 @@ export async function GET(ctx: CapabilityContext, input: Input) {
     })
   );
 
-  const [statusCounts, clickCounts, keywordCounts, variantCounts] = await Promise.all([
-    prisma.dmLog.groupBy({
-      by: ["automationId", "status"],
-      where: { workspaceId },
-      _count: { _all: true },
-    }),
-    prisma.linkClick.groupBy({
-      by: ["automationId"],
-      where: { workspaceId },
-      _count: { _all: true },
-    }),
+  // Sent, skipped, failed, clicks and runs come from the spine: the same numbers Today and the Funnel show.
+  const [spineTotals, keywordCounts, variantCounts] = await Promise.all([
+    totalsBy("automationId", { workspaceId }),
     prisma.dmLog.groupBy({
       by: ["automationId", "matchedKeyword"],
       where: { workspaceId, matchedKeyword: { not: null } },
@@ -307,18 +300,13 @@ export async function GET(ctx: CapabilityContext, input: Input) {
     });
   }
 
-  for (const row of statusCounts) {
-    const item = analytics.get(row.automationId);
+  for (const [automationId, t] of spineTotals) {
+    const item = analytics.get(automationId);
     if (!item) continue;
-    const count = row._count._all;
-    if (row.status === "SENT") item.sent += count;
-    if (row.status === "FAILED") item.failed += count;
-    if (row.status.startsWith("SKIPPED_")) item.skipped += count;
-  }
-
-  for (const row of clickCounts) {
-    const item = analytics.get(row.automationId);
-    if (item) item.clicks = row._count._all;
+    item.sent = t.sent;
+    item.failed = t.failed;
+    item.skipped = t.skipped;
+    item.clicks = t.clicks;
   }
 
   for (const automation of automationsWithReports) {
@@ -358,6 +346,8 @@ export async function GET(ctx: CapabilityContext, input: Input) {
           : null,
         analytics: {
           ...item,
+          // Comments and messages this keyword answered. A button tap is not a run.
+          runs: spineTotals.get(automation.id)?.matched ?? 0,
           ctr: calculateCtr(item.clicks, item.sent),
           // A/B: how many got each version of the DM (0 = the main one).
           variants: variantCounts

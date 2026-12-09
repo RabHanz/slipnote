@@ -1,4 +1,5 @@
 import { totalsBy } from "@/lib/spine/read";
+import { callWinner, variantResults, type VariantResult } from "@/lib/spine/ab";
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { z } from "zod";
 import { Prisma } from "@/app/generated/prisma/client";
@@ -265,7 +266,7 @@ export async function GET(ctx: CapabilityContext, input: Input) {
   );
 
   // Sent, skipped, failed, clicks and runs come from the spine: the same numbers Today and the Funnel show.
-  const [spineTotals, keywordCounts, variantCounts] = await Promise.all([
+  const [spineTotals, keywordCounts, variantCounts, abResults] = await Promise.all([
     totalsBy("automationId", { workspaceId }),
     prisma.dmLog.groupBy({
       by: ["automationId", "matchedKeyword"],
@@ -277,6 +278,7 @@ export async function GET(ctx: CapabilityContext, input: Input) {
       where: { workspaceId, status: "SENT", variant: { not: null } },
       _count: { _all: true },
     }),
+    variantResults(workspaceId).catch(() => new Map<string, VariantResult[]>()),
   ]);
 
   const analytics = new Map<
@@ -349,11 +351,20 @@ export async function GET(ctx: CapabilityContext, input: Input) {
           // Comments and messages this keyword answered. A button tap is not a run.
           runs: spineTotals.get(automation.id)?.matched ?? 0,
           ctr: calculateCtr(item.clicks, item.sent),
-          // A/B: how many got each version of the DM (0 = the main one).
+          // A/B: how many got each version of the DM (0 = the main one), and how many of those people clicked.
           variants: variantCounts
             .filter((row) => row.automationId === automation.id)
-            .map((row) => ({ variant: row.variant as number, sent: row._count._all }))
+            .map((row) => {
+              const people = abResults.get(automation.id)?.find((r) => r.variant === row.variant);
+              return {
+                variant: row.variant as number,
+                sent: row._count._all,
+                people: people?.people ?? 0,
+                clicked: people?.clicked ?? 0,
+              };
+            })
             .sort((a, b) => a.variant - b.variant),
+          abWinner: callWinner(abResults.get(automation.id) ?? []),
         },
       };
     }),

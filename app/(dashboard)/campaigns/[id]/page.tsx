@@ -51,7 +51,8 @@ interface Campaign {
     failed: number;
     clicks: number;
     ctr: number;
-    variants?: { variant: number; sent: number }[];
+    variants?: { variant: number; sent: number; people?: number; clicked?: number }[];
+    abWinner?: { variant: number; rate: number; runnerUpRate: number; lift: number } | null;
   };
 }
 
@@ -342,9 +343,20 @@ export default function CampaignDetailPage() {
                     <span key={v.variant}>
                       {v.variant === 0 ? "Main" : `Version ${v.variant + 1}`}:{" "}
                       <span className="font-semibold text-foreground">{v.sent}</span> sent
+                      {v.people ? (
+                        <>
+                          , <span className="font-semibold text-foreground">{Math.round(((v.clicked ?? 0) / v.people) * 100)}%</span> of{" "}
+                          {v.people} people clicked
+                        </>
+                      ) : null}
                     </span>
                   ))}
                 </div>
+                <p className="mt-2 text-xs text-muted">
+                  {campaign.analytics.abWinner
+                    ? `${campaign.analytics.abWinner.variant === 0 ? "Main" : `Version ${campaign.analytics.abWinner.variant + 1}`} wins: ${Math.round(campaign.analytics.abWinner.rate * 100)}% clicked against ${Math.round(campaign.analytics.abWinner.runnerUpRate * 100)}%, a gap too big to be luck. Keep it and drop the others.`
+                    : "No winner yet: each version needs at least 30 people and a gap bigger than chance."}
+                </p>
               </div>
             )}
           </div>

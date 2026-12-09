@@ -329,6 +329,10 @@ model Automation {
   openingDmAttachments Json    @default("[]")
   followUpAttachments  Json    @default("[]")
   attachmentButtonLabel String?
+  /// Follow-ups go out only between these hours (0-23 start, 1-24 end) in sendHoursTz. Null = any time.
+  sendHoursStart       Int?
+  sendHoursEnd         Int?
+  sendHoursTz          String?
   // More triggers: a comment during an Instagram Live (keywords apply), an
   // ig.me/m/<username>?ref=<refKey> link, and a Click-to-Instagram-Direct ad
   // (adIds empty = any ad).

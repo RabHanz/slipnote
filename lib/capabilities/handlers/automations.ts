@@ -28,6 +28,21 @@ const card = z.object({
   buttonLabel: z.string().trim().max(20).optional(),
 });
 const parityFields = {
+  /** Follow-ups only between these hours, in this IANA time zone ("Europe/London"). */
+  sendHoursStart: z.number().int().min(0).max(23).nullable().optional(),
+  sendHoursEnd: z.number().int().min(1).max(24).nullable().optional(),
+  sendHoursTz: z
+    .string()
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat("en-GB", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Not a time zone, use a name like Europe/London")
+    .nullable()
+    .optional(),
   liveCommentsEnabled: z.boolean().optional(),
   refKey: z
     .union([z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "A link name uses letters, numbers, - and _"), z.literal("")])
@@ -524,6 +539,9 @@ export async function POST(ctx: CapabilityContext, input: Input) {
       openingDmAttachments: parsed.data.openingDmEnabled ? parsed.data.openingDmAttachments : [],
       followUpAttachments: parsed.data.followUpEnabled ? parsed.data.followUpAttachments : [],
       attachmentButtonLabel: parsed.data.attachmentButtonLabel?.trim() || null,
+      sendHoursStart: parsed.data.sendHoursStart ?? null,
+      sendHoursEnd: parsed.data.sendHoursEnd ?? null,
+      sendHoursTz: parsed.data.sendHoursTz ?? null,
       liveCommentsEnabled: parsed.data.liveCommentsEnabled ?? false,
       refKey: parsed.data.refKey || null,
       adTriggerEnabled: parsed.data.adTriggerEnabled ?? false,

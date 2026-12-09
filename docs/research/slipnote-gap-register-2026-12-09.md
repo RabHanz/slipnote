@@ -109,11 +109,11 @@ not deployed yet.
 | 18 | Image, video, audio, PDF | has | |
 | 19 | Card and gallery | has | |
 | 20 | Typing delay | has | |
-| 21 | Smart delay | partial | Minutes only; "send only between these hours" missing |
+| 21 | Smart delay | **built today** | Minutes, plus "only between these hours" in a chosen time zone (PR gaps/send-hours) |
 | 22 | Sequences | partial | Inside 24 h has; past 24 h impossible officially (below, row 37) |
 | 23 | Email / phone capture | has | |
 | 24 | Free-text answer capture | has | |
-| 25 | Randomizer / A/B | partial | Versions and sends per version; no clicks per version, no winner. Next to build |
+| 25 | Randomizer / A/B | **built today** | Was sends per version only; now people and clicks per version and a winner called past chance (PR gaps/ab-winner) |
 | 26 | Start another automation | has | |
 | 27 | Condition block | has | |
 | 28 | Follow check before the link | has | |
@@ -146,9 +146,9 @@ not deployed yet.
 | 55 | AI comment intent | has | |
 | 56 | AI flow builder | has | |
 
-Count of the 56: **has 47** (rows 1-8, 11-20, 23, 24, 26-33, 35, 36, 38-46, 49-56), **partial 5**
-(21, 22, 25, 34, 47), **missing 1** (48), **impossible officially 3** (9, 10, 37), with part of 10
-built today. The carousel's "47 work" holds. Its "4 only Meta's partners can get" should read: **2 are
+Count of the 56: **has 47** (rows 1-8, 11-20, 23, 24, 26-33, 35, 36, 38-46, 49-56), **built today 2**
+(21, 25), **partial 3** (22, 34, 47), **missing 1** (48), **impossible officially 3** (9, 10, 37), with
+part of 10 built today. The carousel's "47 work" holds. Its "4 only Meta's partners can get" should read: **2 are
 a Meta beta that ManyChat has (follow, share to story), 1 Meta closed to everyone (broadcast past
 24 h), 1 needs Meta's App Review (human agent)**.
 
@@ -172,36 +172,39 @@ a Meta beta that ManyChat has (follow, share to story), 1 Meta closed to everyon
 | 65 | Provenance: every number traceable to the event that made it | has (docs/provenance.md) |
 | 66 | Conversion tracking to revenue (lead → signup → purchase, by post and keyword) | has (`/api/v1/conversions`, `sn_ref`, CAPI Purchase) |
 | 67 | Multi-brand: several accounts and workspaces, one owner | has |
-| 68 | A/B of DM flows with clicks per version and a winner called on evidence | partial → next build (row 25) |
-| 69 | AI replies grounded in the creator's own posts, not just a voice note | partial: knowledge link + the post's caption; recent posts as knowledge is the next build |
+| 68 | A/B of DM flows with clicks per version and a winner called on evidence | **built today** (row 25) |
+| 69 | AI replies grounded in the creator's own posts, not just a voice note | **built today** (PR gaps/posts-as-knowledge): the last 25 captions are knowledge for DM answers, linked to the post. Same PR fixes a bug: every account's DM answers called themselves The Margin |
 | 70 | Thanks-for-following inside a live conversation (Part 1, method 3) | **built today** |
 | 71 | Partner-only Meta events detected the day they arrive | **built today** (unknown fields logged by name) |
 | 72 | Per-account risk switches, off by default, that an agent key cannot turn on | **built today** (follower feed) |
 | 73 | Self-hosted, no per-contact pricing, agent API (REST, MCP, CLI) | has |
-| 74 | Send-hours window for follow-ups (do not DM at 3 a.m. their time) | missing (row 21) |
+| 74 | Send-hours window for follow-ups (do not DM at 3 a.m. their time) | **built today** (row 21) |
 
-Grand total, 74 rows: **has 56**, **partial 8** (21, 22, 25, 34, 47, 59, 68, 69), **missing 3**
-(48, 57, 74), **impossible officially 3** (9, 10, 37; 10 has a built workaround), **built today 4**
-(58, 70, 71, 72).
+Grand total, 74 rows: **has 56**, **built today 9** (21, 25, 58, 68, 69, 70, 71, 72, 74), **partial 4**
+(22, 34, 47, 59), **missing 2** (48, 57), **impossible officially 3** (9, 10, 37; 10 has a built
+workaround).
 
 ---
 
-## Part 3: what was built today (PRs open, not merged)
+## Part 3: what was built today (PRs open on RabHanz/slipnote, not merged)
 
-1. **gaps/follow-to-dm**: thanks-for-following sweep (`lib/follow/thanks.ts`, every 5 minutes in the
-   worker; seeded by the follow gate's answers), the unofficial new-follower feed (`NewFollower`, three
-   capabilities, a Settings card with the hand queue; refused while the switch is off; only the owner
-   can switch it on), unknown webhook fields logged. Migration `20261209090000_follow_to_dm`.
-2. **gaps/rewind**: per-campaign "also answer comments already there (last 7 days)". Migration
-   `20261209100000_campaign_rewind`.
+| PR branch | Rows | What | Checked how |
+|---|---|---|---|
+| gaps/follow-to-dm | 10, 70, 71, 72 | Thanks-for-following sweep (`lib/follow/thanks.ts`, every 5 min in the worker, seeded by the follow gate); the unofficial new-follower feed (`NewFollower`, 3 capabilities, Settings card with the hand queue; refused while the switch is off; an agent key can never switch it on); unknown webhook fields logged by name. Migration `20261209090000_follow_to_dm` | 10 unit tests; the sweep's query run on a scratch Postgres, which caught a bug (Prisma's `NOT { true }` dropped never-asked people) |
+| gaps/rewind | 58 | "Also answer comments already there (last 7 days)" per campaign. Migration `20261209100000_campaign_rewind` | unit tests; migration applied on scratch Postgres |
+| gaps/ab-winner | 25, 68 | People and clicks per DM version from the spine; winner at 95% with 30+ people a side | unit tests; the SQL run on seeded events in scratch Postgres |
+| gaps/posts-as-knowledge | 69 | Last 25 captions as knowledge for smart DM answers; brand bug fixed | unit test with a stub model |
+| gaps/send-hours | 21, 74 | Follow-ups only between two hours in a chosen zone; skipped if that is past the window. Migration `20261209110000_follow_up_send_hours` | unit tests; migration applied on scratch Postgres |
 
-Nothing was switched on for any account. @rabeehanzla stays as it is: the unofficial switch is off
-by default and the Library card asks the Director separately about each risky switch.
+Not done: nothing was tried against Instagram (no live account touched), nothing deployed, nothing
+switched on for any account. @rabeehanzla stays as it is; the unofficial switch is off by default and
+the Library card asks the Director separately about each risky switch. The three migrations touch
+different columns and apply in any order.
 
 ## Next, in funnel order
 
-1. A/B: clicks per version, a significance check, and a suggested winner (row 25/68).
-2. Recent posts as knowledge for smart replies (row 69).
-3. Send-hours window for follow-ups (rows 21, 74).
-4. App Review for `human_agent` (row 48): a Meta submission, the Director's call.
-5. Ask Meta for the follow and share-to-story beta (rows 9, 10): needs a Meta partner contact.
+1. Merge and deploy the five PRs (root disk permitting), then turn on thanks-for-following for one
+   account that is not flagged and watch a week.
+2. Contacts as a full table with filters (row 34).
+3. App Review for `human_agent` (row 48): a Meta submission, the Director's call.
+4. Ask Meta for the follow and share-to-story beta (rows 9, 10): needs a Meta partner contact.

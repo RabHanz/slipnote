@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { decideDm, HANDOFF_REPLY, isSensitive, pickSections, splitDocs } from "../lib/smart/dm-answer";
+import { decideDm, HANDOFF_REPLY, isSensitive, pickSections, postSections, splitDocs } from "../lib/smart/dm-answer";
 
 const DOCS = `# The Margin
 intro text that is long enough to count as a section of the docs here.
@@ -43,5 +43,25 @@ describe("DM assistant", () => {
       reply: null,
       docsUrl: null,
     });
+  });
+
+  it("answers from the account's own posts, linking the post, with no docs at all", async () => {
+    const posts = postSections([
+      { caption: "My carry-on packing list: 3 shirts, 1 jacket, the cube system. Full list in the guide.", permalink: "https://www.instagram.com/p/AAA111/", timestamp: "2026-12-01T10:00:00+0000" },
+      { caption: "short", permalink: "https://www.instagram.com/p/BBB/", timestamp: "2026-12-02T10:00:00+0000" },
+      { caption: "No link on this one, but a long enough caption to count here.", permalink: null },
+    ]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].title).toBe("Your post of 2026-12-01");
+    const call = vi.fn(async (req: { system: string }) => {
+      expect(req.system).toContain("packing list");
+      expect(req.system).toContain("Coach Ana");
+      return JSON.stringify({ category: "question", reply: "Three shirts and one jacket.", docsUrl: "https://www.instagram.com/p/AAA111/" });
+    });
+    const out = await decideDm(
+      { text: "how many shirts do you pack in the carry-on?", brand: "Coach Ana", knowledgeUrl: null, recent: [], posts },
+      call as never
+    );
+    expect(out?.reply).toBe("Three shirts and one jacket. https://www.instagram.com/p/AAA111/");
   });
 });

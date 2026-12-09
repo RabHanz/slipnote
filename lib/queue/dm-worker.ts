@@ -17,6 +17,7 @@ import {
   RateLimitError,
   TokenExpiredError,
   getUserFollowStatus,
+  getUserMedia,
   sendCommentReply,
   getMediaInfo,
   sendDirectMessage,
@@ -36,7 +37,7 @@ import { emitEvent } from "@/lib/outgoing-webhook";
 import { prepareForContact } from "@/lib/flow-steps";
 import { pushLead } from "@/lib/integrations";
 import { pickFallback, writePublicReply } from "@/lib/smart/public-reply";
-import { decideDm } from "@/lib/smart/dm-answer";
+import { decideDm, postSections } from "@/lib/smart/dm-answer";
 import { withCampaignEntitlements, workspaceHas } from "@/lib/entitlements";
 
 // Captions and permalinks change rarely; one read per post per worker process is enough.
@@ -1546,12 +1547,30 @@ async function sendWelcome(instagramAccountId: string, userId: string): Promise<
  * events (dm_feedback, dm_escalation) for the owner's tools to relay.
  * Returns true when it handled the message (replied, or chose silence for spam).
  */
+const postsCache = new Map<string, { at: number; posts: ReturnType<typeof postSections> }>();
+
+/** The account's last 25 posts as knowledge for DM answers, read at most once an hour. */
+async function recentPosts(instagramAccountId: string, encryptedToken: string) {
+  const hit = postsCache.get(instagramAccountId);
+  if (hit && Date.now() - hit.at < 60 * 60_000) return hit.posts;
+  try {
+    const media = await getUserMedia(decryptToken(encryptedToken), 25, instagramAccountId);
+    const posts = postSections(media);
+    postsCache.set(instagramAccountId, { at: Date.now(), posts });
+    return posts;
+  } catch (error) {
+    console.log("[DM Worker] Recent posts not read:", formatError(error));
+    return hit?.posts ?? [];
+  }
+}
+
 async function sendSmartDmAnswer(instagramAccountId: string, userId: string, text: string): Promise<boolean> {
   const account = await prisma.instagramAccount.findUnique({
     where: { instagramId: instagramAccountId },
     select: {
       accessToken: true,
       username: true,
+      name: true,
       smartDmAnswersEnabled: true,
       knowledgeUrl: true,
       workspaceId: true,
@@ -1562,7 +1581,14 @@ async function sendSmartDmAnswer(instagramAccountId: string, userId: string, tex
   if (!(await workspaceHas(account.workspaceId, "smart_replies"))) return false;
   let decision: Awaited<ReturnType<typeof decideDm>> = null;
   try {
-    decision = await decideDm({ text, brand: "The Margin", knowledgeUrl: account.knowledgeUrl, recent: [] });
+    decision = await decideDm({
+      text,
+      // Was hard-coded to The Margin: every other account answered as The Margin.
+      brand: account.name?.trim() || `@${account.username}`,
+      knowledgeUrl: account.knowledgeUrl,
+      recent: [],
+      posts: await recentPosts(instagramAccountId, account.accessToken),
+    });
   } catch (error) {
     console.log("[DM Worker] DM decision failed:", formatError(error));
   }

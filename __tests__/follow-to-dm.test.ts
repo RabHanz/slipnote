@@ -60,7 +60,7 @@ describe("sweepFollowThanks", () => {
     expect(where.automationPaused).toBe(false);
     expect(where.followThankedAt).toBeNull();
     expect(where.lastInboundAt.gte.getTime()).toBe(now - WINDOW_MS);
-    expect(where.NOT).toEqual({ followsBusiness: true });
+    expect(where.AND[0]).toEqual({ OR: [{ followsBusiness: null }, { followsBusiness: false }] });
   });
 
   it("thanks once when a no turns into a yes, and records it on the spine", async () => {

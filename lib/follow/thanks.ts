@@ -66,9 +66,11 @@ export async function sweepFollowThanks(nowMs: number = Date.now()): Promise<Swe
         automationPaused: false,
         followThankedAt: null,
         lastInboundAt: { gte: new Date(nowMs - WINDOW_MS) },
-        // Already known to follow: nothing left to learn.
-        NOT: { followsBusiness: true },
-        OR: [{ followCheckedAt: null }, { followCheckedAt: { lt: new Date(nowMs - RECHECK_MS) } }],
+        AND: [
+          // Already known to follow: nothing left to learn. (NOT { true } would also drop the nulls.)
+          { OR: [{ followsBusiness: null }, { followsBusiness: false }] },
+          { OR: [{ followCheckedAt: null }, { followCheckedAt: { lt: new Date(nowMs - RECHECK_MS) } }] },
+        ],
       },
       orderBy: { lastInboundAt: "desc" },
       take: MAX_CHECKS_PER_ACCOUNT,

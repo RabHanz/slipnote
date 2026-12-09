@@ -37,6 +37,7 @@ import { prepareForContact } from "@/lib/flow-steps";
 import { pushLead } from "@/lib/integrations";
 import { pickFallback, writePublicReply } from "@/lib/smart/public-reply";
 import { decideDm } from "@/lib/smart/dm-answer";
+import { msUntilAllowed, sendHoursOf } from "@/lib/messaging/send-hours";
 import { withCampaignEntitlements, workspaceHas } from "@/lib/entitlements";
 
 // Captions and permalinks change rarely; one read per post per worker process is enough.
@@ -1920,6 +1921,20 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
   // single follow-up still goes, and Meta enforces the window itself.
   if (lastInbound && !windowFromLastInbound(lastInbound).open) {
     console.log("[DM Worker] Follow-up skipped: the 24-hour window has closed");
+    return;
+  }
+  const hours = sendHoursOf(automation);
+  const waitMs = hours ? msUntilAllowed(hours, Date.now()) : 0;
+  if (waitMs > 0) {
+    if (lastInbound && windowFromLastInbound(lastInbound, Date.now() + waitMs).open === false) {
+      console.log("[DM Worker] Follow-up skipped: the send hours open after the 24-hour window closes");
+      return;
+    }
+    await getDMQueue().add(FOLLOWUP_JOB_NAME, job.data, {
+      delay: waitMs,
+      // Unique per wait: a retained job with a fixed id would swallow the next one.
+      jobId: `followup_${automationId}_${userId}_${step}_hours_${Date.now()}`,
+    });
     return;
   }
 

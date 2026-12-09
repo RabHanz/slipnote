@@ -56,6 +56,9 @@ interface LoadedCampaign {
   followUpEnabled: boolean;
   followUpMessage: string | null;
   followUpDelayMinutes: number | null;
+  sendHoursStart?: number | null;
+  sendHoursEnd?: number | null;
+  sendHoursTz?: string | null;
   publicReplyEnabled: boolean;
   publicReplyMessage: string | null;
   publicReplyMessages: string[];
@@ -176,6 +179,8 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [followUpEnabled, setFollowUpEnabled] = useState(false);
   const [followUpMessage, setFollowUpMessage] = useState("");
   const [followUpDelayMinutes, setFollowUpDelayMinutes] = useState(0);
+  // Follow-ups only between these hours; null = any time.
+  const [sendHours, setSendHours] = useState<{ start: number; end: number; tz: string } | null>(null);
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dm");
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -286,6 +291,11 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setFollowUpEnabled(c.followUpEnabled ?? false);
         setFollowUpMessage(c.followUpMessage ?? "");
         setFollowUpDelayMinutes(c.followUpDelayMinutes ?? 0);
+        setSendHours(
+          c.sendHoursStart != null && c.sendHoursEnd != null
+            ? { start: c.sendHoursStart, end: c.sendHoursEnd, tz: c.sendHoursTz || "UTC" }
+            : null
+        );
       })
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
@@ -447,6 +457,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       followUpEnabled,
       followUpMessage: followUpEnabled ? followUpMessage.trim() : "",
       followUpDelayMinutes: followUpEnabled ? followUpDelayMinutes : 0,
+      sendHoursStart: sendHours?.start ?? null,
+      sendHoursEnd: sendHours?.end ?? null,
+      sendHoursTz: sendHours?.tz ?? null,
       isActive: activeValue,
       ...cleanExtras(extras),
     };
@@ -1088,6 +1101,57 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   {" {username}"} personalizes it. Max 24 hours, to stay inside
                   Instagram&apos;s messaging window.
                 </p>
+                <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      checked={sendHours !== null}
+                      onChange={(e) =>
+                        setSendHours(
+                          e.target.checked
+                            ? { start: 9, end: 21, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }
+                            : null
+                        )
+                      }
+                    />
+                    only between
+                  </label>
+                  {sendHours && (
+                    <>
+                      <input
+                        type="number"
+                        min={0}
+                        max={23}
+                        aria-label="From hour"
+                        value={sendHours.start}
+                        onChange={(e) => setSendHours({ ...sendHours, start: Math.max(0, Math.min(23, Math.floor(Number(e.target.value) || 0))) })}
+                        className="w-16 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground"
+                      />
+                      <span className="text-xs text-muted">and</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={24}
+                        aria-label="To hour"
+                        value={sendHours.end}
+                        onChange={(e) => setSendHours({ ...sendHours, end: Math.max(1, Math.min(24, Math.floor(Number(e.target.value) || 1))) })}
+                        className="w-16 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground"
+                      />
+                      <input
+                        aria-label="Time zone"
+                        value={sendHours.tz}
+                        onChange={(e) => setSendHours({ ...sendHours, tz: e.target.value })}
+                        className="w-40 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground"
+                      />
+                    </>
+                  )}
+                </div>
+                {sendHours && (
+                  <p className="text-xs text-muted">
+                    A follow-up due at night waits for {sendHours.start}:00 ({sendHours.tz}). If that is after their
+                    24-hour window closes, it is not sent.
+                  </p>
+                )}
               </div>
             )}
           </div>

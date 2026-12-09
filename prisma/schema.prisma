@@ -329,6 +329,9 @@ model Automation {
   openingDmAttachments Json    @default("[]")
   followUpAttachments  Json    @default("[]")
   attachmentButtonLabel String?
+  /// Rewind: also answer matching comments already on the post, back to Meta's
+  /// 7-day private-reply limit. The sweep clears it once the backlog is drained.
+  rewindPending        Boolean  @default(false)
   // More triggers: a comment during an Instagram Live (keywords apply), an
   // ig.me/m/<username>?ref=<refKey> link, and a Click-to-Instagram-Direct ad
   // (adIds empty = any ad).

@@ -57,6 +57,7 @@ interface LoadedCampaign {
   followUpMessage: string | null;
   followUpDelayMinutes: number | null;
   publicReplyEnabled: boolean;
+  rewindPending?: boolean;
   publicReplyMessage: string | null;
   publicReplyMessages: string[];
   isActive: boolean;
@@ -156,6 +157,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [extras, setExtras] = useState<CampaignExtras>(DEFAULT_EXTRAS);
 
   const [publicReplyEnabled, setPublicReplyEnabled] = useState(false);
+  const [rewind, setRewind] = useState(false);
   const [publicReplyMessages, setPublicReplyMessages] = useState<string[]>([""]);
 
   const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
@@ -258,6 +260,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setDmTriggerEnabled(c.dmTriggerEnabled ?? false);
         setExtras(extrasFromCampaign(c));
         setPublicReplyEnabled(c.publicReplyEnabled);
+        setRewind(c.rewindPending ?? false);
         setPublicReplyMessages(
           c.publicReplyMessages?.length
             ? c.publicReplyMessages
@@ -432,6 +435,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       openingDmMessage: openingDmEnabled ? openingDmMessage : null,
       openingDmButtonLabel: openingDmEnabled ? openingDmButtonLabel : null,
       publicReplyEnabled,
+      rewindPending: rewind,
       publicReplyMessages: publicReplyEnabled
         ? publicReplyMessages.map((m) => m.trim()).filter(Boolean)
         : [],
@@ -816,6 +820,12 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 : "A DM containing any of these words gets the same reply, no comment needed."}
             </p>
           )}
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+            <span className="text-sm text-foreground">
+              also answer comments already there (last 7 days)
+            </span>
+            <Toggle on={rewind} onToggle={() => setRewind(!rewind)} />
+          </div>
           <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
             <span className="text-sm text-foreground">
               reply to their comments under the post

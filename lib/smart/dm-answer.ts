@@ -2,7 +2,8 @@
  * Messages people send the account directly that no campaign answers
  * (The Margin's pacts M-218/M-219, 29 Nov 2026):
  *
- *   question  -> a short answer from the account's own docs (knowledgeUrl),
+ *   question  -> a short answer from the account's own docs (knowledgeUrl) and
+ *                its own recent posts (captions, with the post's link),
  *                with the docs page it came from; never a feature the docs don't describe
  *   feedback  -> a bug, a feature request, "it didn't work": thanks, at most one
  *                clarifying question, and an outgoing "dm_feedback" event to relay
@@ -80,6 +81,17 @@ export function splitDocs(text: string, fallbackUrl: string): Section[] {
 }
 
 /** The passages that best answer the question (BM25), within a character budget. */
+/** The account's own recent posts as knowledge: each caption a passage, linked to its post. */
+export function postSections(media: { caption?: string | null; permalink?: string | null; timestamp?: string | null }[]): Section[] {
+  return media
+    .filter((m) => m.caption && m.caption.trim().length >= 20 && m.permalink)
+    .map((m) => ({
+      title: `Your post${m.timestamp ? ` of ${m.timestamp.slice(0, 10)}` : ""}`,
+      body: m.caption!.trim().slice(0, 2200),
+      url: m.permalink!,
+    }));
+}
+
 export function pickSections(sections: Section[], question: string, budget = 14_000): Section[] {
   const q = [...new Set(tokens(question))];
   if (q.length === 0 || sections.length === 0) return [];
@@ -158,7 +170,7 @@ const GEMINI_SCHEMA = {
 const CLAIMS_HUMAN = /\b(i am|i'm|im) (a |an )?(real )?(human|person|team member)\b/i;
 
 export async function decideDm(
-  input: { text: string; brand: string; knowledgeUrl: string | null | undefined; recent: string[] },
+  input: { text: string; brand: string; knowledgeUrl: string | null | undefined; recent: string[]; posts?: Section[] },
   call = callSmartModel
 ): Promise<DmDecision | null> {
   const text = input.text.trim();
@@ -168,9 +180,10 @@ export async function decideDm(
   let pages: Page[] = [];
   if (input.knowledgeUrl) {
     const loaded = await loadDocs(input.knowledgeUrl).catch(() => ({ sections: [] as Section[], pages: [] as Page[] }));
-    docs = pickSections(loaded.sections, text);
+    docs = loaded.sections;
     pages = loaded.pages;
   }
+  docs = pickSections([...docs, ...(input.posts ?? [])], text);
   const raw = await call({
     provider: resolveProvider(null),
     system: SYSTEM(input.brand, docs, pages),
@@ -195,7 +208,7 @@ export async function decideDm(
   }
   if (!reply || reply.length > 600 || CLAIMS_HUMAN.test(reply)) return { category, reply: null, docsUrl };
   // In a private chat the brand may be named; the rest of the voice rules hold.
-  if (toneProblem(reply.replace(/https?:\/\/\S+/g, ""), input.recent, `${text} margin app`)) return { category, reply: null, docsUrl };
+  if (toneProblem(reply.replace(/https?:\/\/\S+/g, ""), input.recent, `${text} ${input.brand}`)) return { category, reply: null, docsUrl };
   if (docsUrl && !reply.includes(docsUrl)) reply = `${reply} ${docsUrl}`;
   return { category, reply, docsUrl };
 }

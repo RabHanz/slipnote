@@ -29,6 +29,9 @@ interface AccountSetup {
   smartDailyLimit: number;
   welcomeMessageEnabled: boolean;
   welcomeMessage: string | null;
+  followThanksEnabled: boolean;
+  followThanksMessage: string | null;
+  unofficialFollowerFeedEnabled: boolean;
   iceBreakers: IceBreaker[];
   persistentMenu: MenuItem[];
   outgoingWebhookUrl: string | null;
@@ -92,6 +95,64 @@ function SaveButton({
       </button>
       {saved === section && <span className="text-xs text-success">Saved</span>}
     </div>
+  );
+}
+
+interface QueuedFollower {
+  username: string;
+  detectedAt: string;
+  source: string;
+}
+
+/** New followers handed in by an outside collector, to welcome by hand. */
+function NewFollowerQueue({ accountId }: { accountId: string }) {
+  const [rows, setRows] = useState<QueuedFollower[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/instagram/accounts/${accountId}/new-followers`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((p) => (p.success ? setRows(p.data.queued) : setError(p.error ?? "Could not load the list")))
+      .catch(() => setError("Could not load the list"));
+  }, [accountId]);
+
+  async function mark(username: string, status: "SENT" | "SKIPPED") {
+    const res = await fetch(`/api/instagram/accounts/${accountId}/new-followers`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, status }),
+    });
+    const p = await res.json().catch(() => null);
+    if (p?.success) setRows((r) => (r ?? []).filter((x) => x.username !== username));
+    else setError(p?.error ?? "Could not save. Try again.");
+  }
+
+  if (error) return <p className="text-sm text-error">{error}</p>;
+  if (!rows) return null;
+  if (rows.length === 0) return <p className="text-xs text-muted">Nobody waiting.</p>;
+  return (
+    <ul className="divide-y divide-border rounded-lg border border-border">
+      {rows.map((r) => (
+        <li key={r.username} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+          <a
+            href={`https://ig.me/m/${r.username}`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-foreground underline-offset-2 hover:underline"
+          >
+            @{r.username}
+          </a>
+          <span className="flex gap-2">
+            <button type="button" onClick={() => void mark(r.username, "SENT")} className="text-xs text-accent">
+              welcomed
+            </button>
+            <button type="button" onClick={() => void mark(r.username, "SKIPPED")} className="text-xs text-muted">
+              skip
+            </button>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -183,6 +244,57 @@ export default function AccountSetupPage({ params }: { params: Promise<{ id: str
             })
           }
         />
+      </Card>
+
+      <Card
+        title="Thanks for following"
+        hint="Instagram tells apps nothing when someone follows you. So while you are talking to someone (their 24-hour window is open), Slipnote asks Instagram every few minutes whether they follow you, and the moment a no turns into a yes it sends this, once per person."
+      >
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+          <span className="text-sm text-foreground">thank people who follow while we talk</span>
+          <Toggle
+            on={draft.followThanksEnabled}
+            onToggle={() => set({ followThanksEnabled: !draft.followThanksEnabled })}
+          />
+        </div>
+        <textarea
+          value={draft.followThanksMessage ?? ""}
+          onChange={(e) => set({ followThanksMessage: e.target.value })}
+          placeholder="Thanks for the follow! Here's something extra while you're here: ..."
+          rows={3}
+          maxLength={1000}
+          className={`${input} resize-none`}
+          aria-label="Thanks for following message"
+        />
+        <SaveButton
+          {...saveProps("follow-thanks")}
+          onClick={() =>
+            void save("follow-thanks", {
+              followThanksEnabled: draft.followThanksEnabled,
+              followThanksMessage: draft.followThanksMessage?.trim() || null,
+            })
+          }
+        />
+      </Card>
+
+      <Card
+        title="New followers, from outside Slipnote (unofficial, off)"
+        hint="Instagram's official API never says who followed you. Tools that do it log in as you or scrape your follower list, and Instagram can lock or ban an account for that. With this on, a collector you run elsewhere can hand Slipnote new usernames, and they wait below for a welcome you send by hand. Slipnote never messages them itself. Leave it off on any account Instagram has flagged."
+      >
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+          <span className="text-sm text-foreground">accept new followers from an outside collector</span>
+          <Toggle
+            on={draft.unofficialFollowerFeedEnabled}
+            onToggle={() => set({ unofficialFollowerFeedEnabled: !draft.unofficialFollowerFeedEnabled })}
+          />
+        </div>
+        <SaveButton
+          {...saveProps("follower-feed")}
+          onClick={() =>
+            void save("follower-feed", { unofficialFollowerFeedEnabled: draft.unofficialFollowerFeedEnabled })
+          }
+        />
+        {data.unofficialFollowerFeedEnabled && <NewFollowerQueue accountId={id} />}
       </Card>
 
       <Card

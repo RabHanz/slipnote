@@ -132,6 +132,9 @@ interface WebhookPayload {
   entry: WebhookEntry[];
 }
 
+/** The public "changes" fields (docs/research/snapshots-2026-12-09/meta-webhook-fields.md); anything else is news. */
+const KNOWN_CHANGE_FIELDS = new Set(["comments", "live_comments", "mentions", "story_insights"]);
+
 export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
   const events: WebhookCommentEvent[] = [];
 
@@ -141,7 +144,14 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== "comments" && change.field !== "live_comments") continue;
+      if (change.field !== "comments" && change.field !== "live_comments") {
+        // Meta's partner-only events (a follow, a share to story) have no public field name.
+        // The raw payload is kept in WebhookEvent; this line makes the first one easy to find.
+        if (change.field && !KNOWN_CHANGE_FIELDS.has(change.field)) {
+          console.warn(`[webhook] Instagram sent a field Slipnote does not handle yet: ${change.field}`);
+        }
+        continue;
+      }
 
       const value = change.value;
       const commentId = value?.id ?? value?.comment_id;

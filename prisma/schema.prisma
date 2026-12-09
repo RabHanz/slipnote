@@ -182,6 +182,15 @@ model InstagramAccount {
   smartDmAnswersEnabled Boolean  @default(false)
   /// The docs DM answers come from (an llms-full.txt or any plain-text page).
   knowledgeUrl          String?
+  /// "Thanks for following": sent once when someone you are already talking to
+  /// (24-hour window open) starts following. Official API only: Meta sends no
+  /// follow event, so the worker asks Instagram (is_user_follow_business).
+  followThanksEnabled   Boolean  @default(false)
+  followThanksMessage   String?
+  /// UNOFFICIAL, OFF by default: lets an outside collector hand us new followers
+  /// it saw (Meta's API never names them), for a welcome sent BY HAND. Turning it
+  /// on carries account risk: see docs/research/slipnote-gap-register-2026-12-09.md.
+  unofficialFollowerFeedEnabled Boolean @default(false)
   connectedAt       DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -190,6 +199,7 @@ model InstagramAccount {
   dmLogs      DmLog[]
   linkClicks  LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  newFollowers      NewFollower[]
   contacts          Contact[]
   smartReplies      SmartReply[]
   leads             Lead[]
@@ -226,12 +236,38 @@ model Contact {
   lastDefaultReplyAt DateTime?
   /// The workspace member answering this person in the inbox.
   assignedToUserId   String?
+  /// Last answer from Instagram to "does this person follow you?" (null = never asked or not returned).
+  followsBusiness    Boolean?
+  followCheckedAt    DateTime?
+  /// When the "thanks for following" DM went out (once per person, ever).
+  followThankedAt    DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, igsid])
+  @@index([instagramAccountId, lastInboundAt])
+}
+
+/// A new follower reported by an outside, unofficial collector (the account's
+/// unofficialFollowerFeedEnabled switch must be on). Meta's API never names new
+/// followers, so these rows are the owner's to-do list for a welcome sent by hand.
+model NewFollower {
+  id                 String    @id @default(cuid())
+  instagramAccountId String
+  username           String
+  detectedAt         DateTime  @default(now())
+  /// Free text naming the collector ("browser-export", "phone", ...).
+  source             String
+  /// QUEUED until the owner marks it SENT (welcomed by hand) or SKIPPED.
+  status             String    @default("QUEUED")
+  handledAt          DateTime?
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, username])
+  @@index([instagramAccountId, status])
 }
 
 /// Daily follower total for one account. Instagram only retains ~30 days of

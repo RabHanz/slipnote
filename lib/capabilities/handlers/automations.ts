@@ -28,6 +28,8 @@ const card = z.object({
   buttonLabel: z.string().trim().max(20).optional(),
 });
 const parityFields = {
+  /** Also answer the matching comments already on the post (up to Meta's 7 days). */
+  rewindPending: z.boolean().optional(),
   liveCommentsEnabled: z.boolean().optional(),
   refKey: z
     .union([z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "A link name uses letters, numbers, - and _"), z.literal("")])
@@ -524,6 +526,7 @@ export async function POST(ctx: CapabilityContext, input: Input) {
       openingDmAttachments: parsed.data.openingDmEnabled ? parsed.data.openingDmAttachments : [],
       followUpAttachments: parsed.data.followUpEnabled ? parsed.data.followUpAttachments : [],
       attachmentButtonLabel: parsed.data.attachmentButtonLabel?.trim() || null,
+      rewindPending: parsed.data.rewindPending ?? false,
       liveCommentsEnabled: parsed.data.liveCommentsEnabled ?? false,
       refKey: parsed.data.refKey || null,
       adTriggerEnabled: parsed.data.adTriggerEnabled ?? false,

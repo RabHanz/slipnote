@@ -42,6 +42,19 @@ const LOOKBACK_HOURS = Number(process.env.COMMENT_POLL_LOOKBACK_HOURS ?? 72);
 // Hard cap on how many new comments a single campaign can enqueue per sweep, so
 // a viral post drains gradually instead of bursting into the comment API.
 const MAX_NEW_PER_SWEEP = Number(process.env.COMMENT_POLL_MAX_PER_SWEEP ?? 30);
+// Rewind reaches back to Meta's private-reply limit (7 days), less half a day so
+// a comment never ages out between the sweep and the send.
+export const REWIND_HOURS = 7 * 24 - 12;
+
+/** How far back this campaign's sweep looks. */
+export function lookbackSince(nowMs: number, rewindPending: boolean): number {
+  return nowMs - (rewindPending ? REWIND_HOURS : LOOKBACK_HOURS) * 60 * 60 * 1000;
+}
+
+/** Rewind is done when a sweep ran clean and left nothing behind the cap. */
+export function rewindDone(stat: { enqueued: number; errors: string[] }): boolean {
+  return stat.errors.length === 0 && stat.enqueued < MAX_NEW_PER_SWEEP;
+}
 // For "any post" campaigns, how many recent posts to scan.
 const RECENT_MEDIA_LIMIT = 10;
 
@@ -73,6 +86,7 @@ export async function reconcileComments(): Promise<void> {
       keywords: true,
       wholeWordMatch: true,
       publicReplyEnabled: true,
+      rewindPending: true,
       workspaceId: true,
       instagramAccount: {
         select: {
@@ -85,10 +99,11 @@ export async function reconcileComments(): Promise<void> {
     },
   });
 
-  const sinceMs = Date.now() - LOOKBACK_HOURS * 60 * 60 * 1000;
+  const nowMs = Date.now();
   const tokenCache = new Map<string, string | null>();
 
   for (const automation of automations) {
+    const sinceMs = lookbackSince(nowMs, automation.rewindPending);
     const stat = await sweepCampaign(automation, sinceMs, tokenCache).catch(
       (error): SweepStat => ({
         campaign: automation.name,
@@ -100,6 +115,9 @@ export async function reconcileComments(): Promise<void> {
       })
     );
     await recordSweep(automation.workspaceId, stat);
+    if (automation.rewindPending && rewindDone(stat)) {
+      await prisma.automation.update({ where: { id: automation.id }, data: { rewindPending: false } });
+    }
   }
 }
 

@@ -48,6 +48,10 @@ export const patchSchema = z.object({
   smartDailyLimit: z.number().int().min(0).max(10000).optional(),
   welcomeMessageEnabled: z.boolean().optional(),
   welcomeMessage: z.string().max(1000).nullable().optional(),
+  followThanksEnabled: z.boolean().optional(),
+  followThanksMessage: z.string().max(1000).nullable().optional(),
+  /** Owner only: an agent key may never switch on the unofficial feed (account risk). */
+  unofficialFollowerFeedEnabled: z.boolean().optional(),
   iceBreakers: z.array(iceBreakerSchema).max(4).optional(),
   leadEmailFromName: z.string().max(80).nullable().optional(),
   leadEmailLogoUrl: z.union([z.string().url(), z.literal("")]).nullable().optional(),
@@ -67,6 +71,9 @@ const SELECT = {
   smartDailyLimit: true,
   welcomeMessageEnabled: true,
   welcomeMessage: true,
+  followThanksEnabled: true,
+  followThanksMessage: true,
+  unofficialFollowerFeedEnabled: true,
   iceBreakers: true,
   persistentMenu: true,
   outgoingWebhookUrl: true,
@@ -136,6 +143,15 @@ export async function PATCH(ctx: CapabilityContext, input: Input) {
     );
   }
   const { iceBreakers, persistentMenu, capiAccessToken, ...fields } = parsed.data;
+  if (fields.unofficialFollowerFeedEnabled === true && ctx.actor.kind !== "person") {
+    return json(
+      {
+        success: false,
+        error: "Only the account owner can switch on the unofficial follower feed, in Settings. It carries account risk.",
+      },
+      { status: 403 }
+    );
+  }
 
   if (persistentMenu) {
     try {

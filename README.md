@@ -60,11 +60,11 @@ reason for every skip and failure, CSV export, HubSpot, Google Sheets and Meta's
 This list is written from the code and checked by the tests, so it cannot fall behind.
 
 <!-- generated:capabilities:start (npm run readme) -->
-65 capabilities, each one available in the app, over REST (`/api/v1`), over MCP (`/mcp`) and in the `slipnote` CLI:
+68 capabilities, each one available in the app, over REST (`/api/v1`), over MCP (`/mcp`) and in the `slipnote` CLI:
 
 - **Campaigns** (10): List campaigns (`list_automations`); Read one campaign (`get_automation`); Create a campaign (`create_automation`); Change a campaign (`update_automation`); Delete a campaign (`delete_automation`); Restore a deleted campaign (`restore_automation`); Recently deleted (`list_deleted_automations`); Draft a campaign from a sentence (`draft_automation`); Import campaigns (`import_automations`); Upload a file (`upload_media`).
 - **Insights** (8): Dashboard numbers (`get_stats`); What happened (`get_summary`); List keywords (`list_keywords`); Funnel by post, keyword, campaign, partner or link (`get_funnel`); One person's journey (`get_journey`); The event trail (`list_events`); Report a conversion (`record_conversion`); Post performance overview (`get_overview`).
-- **Accounts** (9): Is this account really connected? (`check_connection`); List Instagram accounts (`list_accounts`); Read account settings (`get_account`); Change account settings (`update_account`); Reconnect comment delivery (`resubscribe_account`); Link to connect an account (`get_connect_link`); Disconnect an account (`disconnect_account`); Instagram profile (`get_profile`); List posts (`list_posts`).
+- **Accounts** (12): Is this account really connected? (`check_connection`); List Instagram accounts (`list_accounts`); Read account settings (`get_account`); Change account settings (`update_account`); Reconnect comment delivery (`resubscribe_account`); Link to connect an account (`get_connect_link`); Disconnect an account (`disconnect_account`); Instagram profile (`get_profile`); List posts (`list_posts`); New followers to welcome by hand (`list_new_followers`); Report new followers (`add_new_followers`); Mark a new follower welcomed (`mark_new_follower`).
 - **Inbox** (6): List conversations (`list_conversations`); Read a conversation (`get_conversation`); Pause automation or assign a person (`update_conversation`); Send a DM reply (`send_dm`); Replies waiting for an OK (`list_smart_replies`); Approve or reject a reply (`review_smart_reply`).
 - **People** (3): Find people (`list_contacts`); Export people as CSV (`export_contacts`); List captured emails and phones (`list_leads`).
 - **Activity** (2): Message log (`list_logs`); Health check (`get_diagnostics`).

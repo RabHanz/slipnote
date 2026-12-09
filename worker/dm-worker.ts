@@ -1,6 +1,7 @@
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
+import { sweepFollowThanks } from "@/lib/follow/thanks";
 import os from "node:os";
 
 const worker = createDMWorker();
@@ -36,6 +37,13 @@ async function poll() {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[DM Worker] Comment reconciliation failed:", message);
+  }
+  try {
+    const follows = await sweepFollowThanks();
+    if (follows.thanked || follows.errors) console.log("[DM Worker] Follow thanks:", follows);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DM Worker] Follow thanks sweep failed:", message);
   }
 }
 

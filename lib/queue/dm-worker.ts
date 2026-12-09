@@ -81,6 +81,15 @@ async function followStatus(
       automationId: automation.id,
       igsid,
     });
+    // Seeds lib/follow/thanks.ts: a "no" here that later turns "yes" is a new follow.
+    try {
+      await prisma.contact.updateMany({
+        where: { instagramAccountId: automation.instagramAccountId, igsid },
+        data: { followsBusiness: follows, followCheckedAt: now },
+      });
+    } catch (error) {
+      console.log("[DM Worker] Follow answer not stored:", formatError(error));
+    }
   }
   return follows;
 }

@@ -14,6 +14,7 @@ import * as conversations from "../handlers/conversations";
 import * as conversation from "../handlers/conversation";
 import * as smartReplies from "../handlers/smart-replies";
 import * as smartReply from "../handlers/smart-reply";
+import * as newFollowers from "../handlers/new-followers";
 
 const accountId = q().describe("Instagram account id from list_accounts; the first account when left out");
 
@@ -248,5 +249,43 @@ export const accountCapabilities = [
     annotations: { ...SEND, idempotentHint: true },
     entity: entityById("smart_reply"),
     handler: smartReply.POST,
+  }),
+  defineCapability({
+    name: "followers.queue.list",
+    tool: "list_new_followers",
+    area: "Accounts",
+    title: "New followers to welcome by hand",
+    description: "New followers an outside collector reported, waiting for a welcome the owner sends by hand. Empty unless the owner switched on the unofficial follower feed.",
+    scope: "read",
+    rest: { method: "GET", path: "/accounts/{id}/new-followers" },
+    input: z.object({ id: z.string().min(1) }),
+    annotations: READ,
+    handler: newFollowers.GET,
+  }),
+  defineCapability({
+    name: "followers.queue.add",
+    tool: "add_new_followers",
+    area: "Accounts",
+    title: "Report new followers",
+    description: "Hand Slipnote usernames of new followers seen by an outside collector, for a welcome sent by hand. Refused unless the owner switched on the unofficial follower feed. Slipnote never messages them itself.",
+    scope: "write",
+    rest: { method: "POST", path: "/accounts/{id}/new-followers" },
+    input: newFollowers.addSchema,
+    annotations: { ...UPDATE, idempotentHint: true },
+    entity: entityById("account"),
+    handler: newFollowers.POST,
+  }),
+  defineCapability({
+    name: "followers.queue.mark",
+    tool: "mark_new_follower",
+    area: "Accounts",
+    title: "Mark a new follower welcomed",
+    description: "Mark one queued new follower as welcomed by hand (SENT), skipped, or back in the queue.",
+    scope: "write",
+    rest: { method: "PATCH", path: "/accounts/{id}/new-followers" },
+    input: newFollowers.markSchema,
+    annotations: UPDATE,
+    entity: entityById("account"),
+    handler: newFollowers.PATCH,
   }),
 ];

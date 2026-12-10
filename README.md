@@ -75,7 +75,7 @@ This list is written from the code and checked by the tests, so it cannot fall b
 
 **Events recorded on the spine** (17): `comment.received`, `comment.matched`, `message.received`, `message.matched`, `reply.sent`, `dm.sent`, `dm.failed`, `dm.skipped`, `button.tapped`, `follow.confirmed`, `follow.missing`, `slip.issued`, `link.previewed`, `link.clicked`, `lead.captured`, `conversion.recorded`, `person.merged`.
 
-**Signed webhook events** (6): `comment.matched`, `dm.sent`, `dm.failed`, `lead.captured`, `link.opened`, `conversion.recorded`.
+**Signed webhook events** (7): `comment.received`, `comment.matched`, `dm.sent`, `dm.failed`, `lead.captured`, `link.opened`, `conversion.recorded`.
 <!-- generated:capabilities:end -->
 
 ## How it works

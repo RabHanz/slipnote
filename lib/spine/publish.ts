@@ -9,6 +9,8 @@ import { provenanceOf, type Provenance } from "./provenance";
  * Both carry the same `provenance` object.
  */
 const SIGNED: Record<string, WebhookEvent> = {
+  // Every comment, matched or not, with its post: the top of the funnel for a downstream reader.
+  "comment.received": "comment.received",
   "comment.matched": "comment.matched",
   "dm.sent": "dm.sent",
   "dm.failed": "dm.failed",

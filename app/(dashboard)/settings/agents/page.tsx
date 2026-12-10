@@ -15,7 +15,7 @@ type Hook = { id: string; url: string; events: string[]; active: boolean };
 type Delivery = { id: string; event: string; status: string; attempts: number; responseCode: number | null; error: string | null; createdAt: string };
 type Deleted = { id: string; name: string; keywords: string[]; purgeAt: string; provenance: { label: string } | null };
 
-const EVENTS = ["comment.matched", "dm.sent", "dm.failed", "lead.captured", "link.opened"];
+const EVENTS = ["comment.received", "comment.matched", "dm.sent", "dm.failed", "lead.captured", "link.opened"];
 const input =
   "w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none";
 const primary = "rounded bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50";

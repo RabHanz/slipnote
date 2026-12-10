@@ -356,6 +356,11 @@ model Automation {
   freeUntil      DateTime?
   freeClaimsCap  Int?
   paidDmMessage  String?
+  // Attribution: utm_campaign and utm_content put on every link this campaign
+  // sends (the reel's keyword and the placement, e.g. "start" / "reel-intro").
+  // Empty: the keyword and the campaign id. Tags already on a link always win.
+  utmCampaign    String?
+  utmContent     String?
   // A card or a swipeable gallery after the link: [{ title, subtitle, imageUrl, url, buttonLabel }].
   dmCards             Json     @default("[]")
   reportShareSlug    String? @unique

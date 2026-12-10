@@ -45,6 +45,28 @@ export function utmSlug(text: string): string {
 }
 
 /**
+ * The tags a campaign's links get when the link itself carries none. The
+ * campaign's own utm_campaign / utm_content win; otherwise the keyword and the
+ * campaign id. Pure.
+ */
+export function campaignUtmDefaults(c: {
+  id: string;
+  name: string;
+  keywords: string[];
+  utmCampaign?: string | null;
+  utmContent?: string | null;
+}): Utm {
+  const keyword = c.keywords[0] ?? null;
+  return {
+    source: "instagram",
+    medium: "dm",
+    campaign: c.utmCampaign?.trim() || utmSlug(keyword ?? c.name),
+    content: c.utmContent?.trim() || c.id,
+    term: keyword ? utmSlug(keyword) : null,
+  };
+}
+
+/**
  * Where a click is sent. Tags the owner already put on the link always win; a
  * missing utm field is filled from the campaign, so no link leaves untagged.
  * mailto:, tel: and anything that is not http(s) are returned untouched.

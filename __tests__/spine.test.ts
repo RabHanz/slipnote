@@ -304,8 +304,9 @@ describe("recordEvent", () => {
     await projectDmLog(logRow({ status: "SENT", dmSentAt: at(1) }));
     await projectDmLog(logRow({ status: "SENT", dmSentAt: at(1) }));
 
-    expect(publishEvent.mock.calls.map((c) => c[1])).toEqual(["comment.matched", "dm.sent"]);
-    const [, , payload] = publishEvent.mock.calls[1];
+    expect(publishEvent.mock.calls.map((c) => c[1])).toEqual(["comment.received", "comment.matched", "dm.sent"]);
+    expect(publishEvent.mock.calls[0][2].provenance.source).toMatchObject({ post_id: "media_1" });
+    const [, , payload] = publishEvent.mock.calls[2];
     expect(payload).toMatchObject({ campaign_id: "pb_build", commenter_id: "ig_9", keyword: "BUILD", dm_log_id: "log1" });
     expect(payload.provenance.source).toMatchObject({ trigger: "comment", post_id: "media_1", post_kind: "reel", keyword: "BUILD", campaign_id: "pb_build" });
     expect(payload.provenance.chain.map((c: { type: string }) => c.type)).toEqual(["comment.received", "comment.matched", "dm.sent"]);

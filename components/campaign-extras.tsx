@@ -53,6 +53,9 @@ export interface CampaignExtras {
   freeUntil: string | null;
   freeClaimsCap: number | null;
   paidDmMessage: string;
+  // Attribution: utm_campaign / utm_content on every link this campaign sends.
+  utmCampaign: string;
+  utmContent: string;
   httpStepUrl: string;
   httpStepField: string;
   smartPublicReplyEnabled: boolean;
@@ -96,6 +99,8 @@ export const DEFAULT_EXTRAS: CampaignExtras = {
   freeUntil: null,
   freeClaimsCap: null,
   paidDmMessage: "",
+  utmCampaign: "",
+  utmContent: "",
   httpStepUrl: "",
   httpStepField: "",
   smartPublicReplyEnabled: false,
@@ -133,6 +138,8 @@ export function extrasFromCampaign(c: Record<string, unknown>): CampaignExtras {
     freeUntil: c.freeUntil ? toLocalInput(new Date(c.freeUntil as string)) : null,
     freeClaimsCap: typeof c.freeClaimsCap === "number" ? c.freeClaimsCap : null,
     paidDmMessage: (c.paidDmMessage as string | null) ?? "",
+    utmCampaign: (c.utmCampaign as string | null) ?? "",
+    utmContent: (c.utmContent as string | null) ?? "",
     httpStepUrl: (c.httpStepUrl as string | null) ?? "",
     httpStepField: (c.httpStepField as string | null) ?? "",
     smartPublicReplyEnabled: Boolean(c.smartPublicReplyEnabled),
@@ -195,6 +202,8 @@ export function cleanExtras(e: CampaignExtras): CampaignExtras {
     conditionElseMessage: e.conditionElseMessage.trim(),
     freeUntil: e.freeUntil ? new Date(e.freeUntil).toISOString() : null,
     paidDmMessage: e.paidDmMessage.trim(),
+    utmCampaign: e.utmCampaign.trim(),
+    utmContent: e.utmContent.trim(),
     httpStepUrl: e.httpStepUrl.trim(),
     httpStepField: e.httpStepUrl.trim() ? e.httpStepField.trim() : "",
   };
@@ -502,6 +511,32 @@ export default function CampaignExtrasPanel({
         {(value.freeUntil || value.freeClaimsCap != null) && !value.paidDmMessage.trim() && (
           <p className="text-xs text-muted">With no paid message, the free DM keeps going after the window.</p>
         )}
+      </Section>
+
+      <Section title="Link tags">
+        <p className="text-xs text-muted">
+          Every link this campaign sends is tagged utm_source=instagram and utm_medium=dm. Name the campaign
+          and the spot here (letters, numbers, - _ .); left empty, they are the keyword and the campaign id.
+          Tags already on a link stay as they are.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <input
+            value={value.utmCampaign}
+            onChange={(e) => set({ utmCampaign: e.target.value })}
+            placeholder="utm_campaign, e.g. start"
+            maxLength={60}
+            className={`${inputClass} max-w-[14rem]`}
+            aria-label="utm_campaign"
+          />
+          <input
+            value={value.utmContent}
+            onChange={(e) => set({ utmContent: e.target.value })}
+            placeholder="utm_content, e.g. reel-intro"
+            maxLength={60}
+            className={`${inputClass} max-w-[14rem]`}
+            aria-label="utm_content"
+          />
+        </div>
       </Section>
 
       <Section title="Cards after the link">

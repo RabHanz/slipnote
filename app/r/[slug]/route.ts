@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
-import { SLIP_PARAM, decorateDestination, isPreviewFetch, isSlip, utmOf, utmSlug } from "@/lib/spine/links";
+import { SLIP_PARAM, campaignUtmDefaults, decorateDestination, isPreviewFetch, isSlip, utmOf } from "@/lib/spine/links";
 import { recordEvent } from "@/lib/spine/record";
 import { getRequestIp, hashClickIp } from "@/lib/tracking/server";
 
@@ -24,7 +24,7 @@ async function handle(request: NextRequest, { params }: RedirectRouteProps) {
       workspaceId: true,
       automationId: true,
       destinationUrl: true,
-      automation: { select: { instagramAccountId: true, keywords: true, name: true } },
+      automation: { select: { instagramAccountId: true, keywords: true, name: true, utmCampaign: true, utmContent: true } },
     },
   });
 
@@ -75,16 +75,9 @@ async function handle(request: NextRequest, { params }: RedirectRouteProps) {
       referrer: request.headers.get("referer"),
     },
   });
-  const keyword = trackedLink.automation.keywords[0] ?? null;
   const destination = decorateDestination(trackedLink.destinationUrl, {
     slip: who.slip,
-    defaults: {
-      source: "instagram",
-      medium: "dm",
-      campaign: utmSlug(keyword ?? trackedLink.automation.name),
-      content: trackedLink.automationId,
-      term: keyword ? utmSlug(keyword) : null,
-    },
+    defaults: campaignUtmDefaults({ id: trackedLink.automationId, ...trackedLink.automation }),
   });
   const utm = utmOf(destination);
   // The spine publishes link.opened, with the chain, to every webhook that asked for it.

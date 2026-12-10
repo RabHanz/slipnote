@@ -67,6 +67,20 @@ describe("tracked link redirect route", () => {
     );
   });
 
+  it("uses the campaign's own utm_campaign and utm_content when it has them", async () => {
+    mockPrisma.trackedLink.findUnique.mockResolvedValue({
+      ...link,
+      automation: { ...link.automation, utmCampaign: "start", utmContent: "reel-intro" },
+    });
+    const response = await get("https://slipnote.test/r/abc123", { "user-agent": PHONE });
+    const to = new URL(response.headers.get("location")!);
+
+    expect(to.searchParams.get("utm_campaign")).toBe("start");
+    expect(to.searchParams.get("utm_content")).toBe("reel-intro");
+    expect(to.searchParams.get("utm_source")).toBe("instagram");
+    expect(recordEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "link.clicked", utmContent: "reel-intro" }));
+  });
+
   it("ties a click to the person behind the slip and passes the slip on as sn_ref", async () => {
     mockPrisma.journeyEvent.findFirst.mockResolvedValue({ key: "slip:automation_123:igsid_9", personId: "person_9" });
     const response = await get("https://slipnote.test/r/abc123?s=Ab12Cd34Ef56Gh", { "user-agent": PHONE });

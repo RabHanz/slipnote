@@ -62,7 +62,9 @@ When the link is opened, Slipnote:
 2. Records `link.clicked` against the slip, which gives it the person and the comment that started it.
 3. Sends them on with the tags filled: any `utm_*` you put on the link is kept, a missing one is filled from the
    campaign (`utm_source=instagram`, `utm_medium=dm`, `utm_campaign=<keyword>`, `utm_content=<campaign id>`,
-   `utm_term=<keyword>`), and `sn_ref=<slip>` is added.
+   `utm_term=<keyword>`), and `sn_ref=<slip>` is added. A campaign can name its own `utm_campaign` and
+   `utm_content` (editor "Link tags", or `utmCampaign` / `utmContent` on the API), which then replace the keyword
+   and the campaign id, so a placement such as `reel-intro` is on every link without typing it into each one.
 
 ## Reporting a conversion back
 
@@ -140,6 +142,27 @@ same `provenance` object. The per-account webhook keeps the body it always had a
 Events on the per-account webhook: `dm_sent`, `lead_captured`, `conversion_recorded` (with provenance), and
 `dm_feedback`, `dm_escalation` (without). Signed webhooks (Settings, Agents and API) carry the same object under
 `data.provenance`.
+
+### The signed event feed, as a source for another system
+
+A downstream CRM or event store (VentureOS's SDTS Slipnote connector reads this feed) subscribes one endpoint to the
+signed events and gets every step from a comment to a sale, each signed and retried:
+
+| Signed event | Spine event | When | Carries |
+|---|---|---|---|
+| `comment.received` | `comment.received` | every comment Instagram reports, matched or not | `comment_id`, `comment_text`, `provenance.source.post_id` (the reel), `post_permalink`; `keyword` is null |
+| `comment.matched` | `comment.matched` | a campaign answers it | `keyword`, `campaign_id`, the post |
+| `dm.sent` / `dm.failed` | same | the DM went, or Meta refused it | `dm_log_id`, `trigger`, `variant`, `step` |
+| `link.opened` | `link.clicked` | a person (never a preview fetch) opened a DM link | `destination_url` with every `utm_*` and `sn_ref`, `click_id` |
+| `lead.captured` | same | an email or phone typed in the DM | `kind`, `value`, `lead_id` |
+| `conversion.recorded` | same | the site reported a lead, signup or purchase back | `value_cents`, `currency` |
+
+Body: `{ id, type, created_at, data }`, where `data` holds the fields above plus `event_id`, `occurred_at`,
+`campaign_id`, `instagram_account_id`, `keyword` and `provenance` (version 1). Headers: `Slipnote-Event`,
+`Slipnote-Delivery` (use it as the idempotency key; a retry repeats it) and `Slipnote-Signature:
+t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` with the endpoint's `whsec_` secret. Failed deliveries are
+retried with backoff (1 min, 5 min, 30 min, 2 h, 8 h) and listed by `list_webhook_deliveries`. The feed needs the
+`integrations` entitlement on the workspace.
 
 ## Is the account really connected?
 

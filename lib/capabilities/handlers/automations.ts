@@ -47,6 +47,8 @@ const parityFields = {
   freeUntil: z.coerce.date().nullable().optional(),
   freeClaimsCap: z.number().int().min(1).max(1_000_000).nullable().optional(),
   paidDmMessage: z.string().max(1000).nullable().optional(),
+  utmCampaign: z.union([z.string().trim().regex(/^[\w.-]{1,60}$/), z.literal("")]).nullable().optional(),
+  utmContent: z.union([z.string().trim().regex(/^[\w.-]{1,60}$/), z.literal("")]).nullable().optional(),
   httpStepUrl: z.union([z.string().url().startsWith("https://"), z.literal("")]).nullable().optional(),
   smartPublicReplyEnabled: z.boolean().optional(),
   httpStepField: z.string().trim().regex(/^[\w-]{0,40}$/).nullable().optional(),
@@ -537,6 +539,8 @@ export async function POST(ctx: CapabilityContext, input: Input) {
       freeUntil: parsed.data.freeUntil ?? null,
       freeClaimsCap: parsed.data.freeClaimsCap ?? null,
       paidDmMessage: parsed.data.paidDmMessage?.trim() || null,
+      utmCampaign: parsed.data.utmCampaign || null,
+      utmContent: parsed.data.utmContent || null,
       httpStepUrl: parsed.data.httpStepUrl || null,
       httpStepField: parsed.data.httpStepField || null,
       smartPublicReplyEnabled: parsed.data.smartPublicReplyEnabled ?? false,
@@ -651,6 +655,8 @@ export async function PATCH(ctx: CapabilityContext, input: Input) {
   if (automationData.refKey === "") automationData.refKey = null;
   if (automationData.httpStepUrl === "") automationData.httpStepUrl = null;
   if (automationData.paidDmMessage !== undefined) automationData.paidDmMessage = automationData.paidDmMessage?.trim() || null;
+  if (automationData.utmCampaign === "") automationData.utmCampaign = null;
+  if (automationData.utmContent === "") automationData.utmContent = null;
   if (automationData.addTags) automationData.addTags = automationData.addTags.map((t) => t.toLowerCase());
   if (automationData.removeTags) automationData.removeTags = automationData.removeTags.map((t) => t.toLowerCase());
   if (automationData.dmMessageVariants) {

@@ -15,6 +15,8 @@ export interface FuzzyMatch {
   alone: boolean;
   /** The matched word was spelled exactly (after case and accent folding). */
   exact: boolean;
+  /** Word position of the earliest keyword hit in the comment; -1 when none. */
+  index: number;
 }
 
 function normalise(text: string): string {
@@ -53,12 +55,13 @@ function allowedTypos(length: number): number {
 }
 
 export function fuzzyKeywordMatch(text: string, keywords: string[]): FuzzyMatch {
-  const none: FuzzyMatch = { matched: false, keyword: null, alone: false, exact: false };
+  const none: FuzzyMatch = { matched: false, keyword: null, alone: false, exact: false, index: -1 };
   const cleaned = normalise(text);
   if (!cleaned) return none;
   const words = cleaned.split(" ").map(squeezeRepeats);
 
   let best: (FuzzyMatch & { distance: number }) | null = null;
+  let first = -1;
   for (const keyword of keywords) {
     const kw = normalise(keyword);
     if (!kw) continue;
@@ -69,12 +72,14 @@ export function fuzzyKeywordMatch(text: string, keywords: string[]): FuzzyMatch 
       const candidate = words.slice(i, i + kwWords).join(" ");
       const distance = editDistance(candidate, kw);
       if (distance > allowedTypos(kw.length)) continue;
+      if (first === -1 || i < first) first = i;
       if (!best || distance < best.distance) {
         best = {
           matched: true,
           keyword,
           alone: words.length === kwWords,
           exact: distance === 0,
+          index: -1,
           distance,
         };
       }
@@ -83,5 +88,5 @@ export function fuzzyKeywordMatch(text: string, keywords: string[]): FuzzyMatch 
   if (!best) return none;
   const { distance: _distance, ...match } = best;
   void _distance;
-  return match;
+  return { ...match, index: first };
 }

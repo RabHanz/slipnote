@@ -206,6 +206,7 @@ import {
 } from "@/lib/leads";
 import { sendLeadEmail } from "@/lib/email/lead-resource";
 import { decideSmartReply, type SmartDecision } from "@/lib/smart/decide";
+import { bestSmart, earliestHit, keywordHitAt } from "@/lib/smart/one-answer";
 import { redisSmartStore } from "@/lib/smart/store";
 import { applyFreeWindow, hasFreeWindow, type FreeWindowCampaign } from "@/lib/free-window";
 import {
@@ -944,10 +945,52 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   automations.sort((a, b) => Number(isEngagement(a)) - Number(isEngagement(b)));
   let handled = false;
 
+  // One keyword campaign answers a comment (lib/smart/one-answer.ts): a keyword
+  // hit beats a model's reading, the earliest keyword wins; with no keyword, the
+  // smart campaigns' classifications pick one. The engagement campaign still goes last.
+  const fitting = [];
   for (const campaign of automations) {
-    if (handled && isEngagement(campaign)) continue;
     if (!(await postFitsCampaign(campaign, mediaId))) continue;
     const { automation: picked, variant } = pickVariant(await withCampaignEntitlements(await withFreeWindow(campaign)));
+    fitting.push({ picked, variant, hitAt: isEngagement(picked) ? null : keywordHitAt(commentText, picked) });
+  }
+  const keywordCampaigns = fitting.filter((f) => !isEngagement(f.picked));
+  const engagement = fitting.filter((f) => isEngagement(f.picked));
+  const decided = new Map<string, SmartDecision>();
+  let chosen = earliestHit(keywordCampaigns.map((f) => f.hitAt));
+  if (chosen === -1) {
+    const asked = keywordCampaigns.filter((f) => f.picked.smartRepliesEnabled && !f.picked.matchAnyWord);
+    const decisions: (SmartDecision | null | "retry")[] = [];
+    for (const f of asked) decisions.push(await resolveSmartDecision(f.picked, job.data));
+    // The model was out for every one of them: ask again later. Out for some: the others decide.
+    if (decisions.length && decisions.every((d) => d === "retry")) {
+      await scheduleSmartRetry(job);
+      return;
+    }
+    const best = bestSmart(decisions.map((d) => (d === "retry" ? null : d)));
+    if (best !== -1) {
+      decided.set(asked[best].picked.id, decisions[best] as SmartDecision);
+      chosen = keywordCampaigns.indexOf(asked[best]);
+    }
+    // The other smart campaigns' decisions stay in the inbox, marked, so none can be approved into a second answer.
+    const losers = asked.filter((_, i) => i !== best).map((f) => f.picked.id);
+    if (best !== -1 && losers.length) {
+      await prisma.smartReply.updateMany({
+        where: { commentId, automationId: { in: losers }, status: { in: ["SENT", "PENDING_APPROVAL"] } },
+        data: { status: "IGNORED", note: "another campaign answers this comment" },
+      });
+    }
+  }
+  if (chosen !== -1) {
+    for (const [i, f] of keywordCampaigns.entries()) {
+      if (i !== chosen && f.hitAt !== null) {
+        console.log(`[DM Worker] Comment ${commentId}: campaign ${f.picked.id} matched too; ${keywordCampaigns[chosen].picked.id} answers it`);
+      }
+    }
+  }
+
+  for (const { picked, variant } of [...(chosen === -1 ? [] : [keywordCampaigns[chosen]]), ...engagement]) {
+    if (handled && isEngagement(picked)) continue;
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
     const matchResult = picked.matchAnyWord
       ? { matched: true, matchedKeyword: null }
@@ -961,7 +1004,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // keyword hits; without them, no keyword means no action, as before.
     let smart: SmartDecision | null = null;
     if (picked.smartRepliesEnabled && !picked.matchAnyWord) {
-      const resolved = await resolveSmartDecision(picked, job.data);
+      const resolved = decided.get(picked.id) ?? (await resolveSmartDecision(picked, job.data));
       if (resolved === "retry") {
         await scheduleSmartRetry(job);
         continue;
@@ -1551,6 +1594,7 @@ async function sendSmartDmAnswer(instagramAccountId: string, userId: string, tex
     where: { instagramId: instagramAccountId },
     select: {
       accessToken: true,
+      name: true,
       username: true,
       smartDmAnswersEnabled: true,
       knowledgeUrl: true,
@@ -1562,7 +1606,7 @@ async function sendSmartDmAnswer(instagramAccountId: string, userId: string, tex
   if (!(await workspaceHas(account.workspaceId, "smart_replies"))) return false;
   let decision: Awaited<ReturnType<typeof decideDm>> = null;
   try {
-    decision = await decideDm({ text, brand: "The Margin", knowledgeUrl: account.knowledgeUrl, recent: [] });
+    decision = await decideDm({ text, brand: account.name || `@${account.username}`, knowledgeUrl: account.knowledgeUrl, recent: [] });
   } catch (error) {
     console.log("[DM Worker] DM decision failed:", formatError(error));
   }

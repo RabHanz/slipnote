@@ -62,6 +62,7 @@ const {
       findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
       create: vi.fn(async () => ({})),
+      updateMany: vi.fn(async () => ({ count: 0 })),
     },
   },
   mockSendPrivateReply: vi.fn(),
@@ -135,8 +136,15 @@ vi.mock("@/lib/meta/oauth", () => ({
   decryptToken: mockDecryptToken,
 }));
 
-vi.mock("@/lib/utils/keyword-matcher", () => ({
+vi.mock("@/lib/utils/keyword-matcher", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/utils/keyword-matcher")>()),
   matchKeywords: mockMatchKeywords,
+}));
+
+const { mockDecideDm } = vi.hoisted(() => ({ mockDecideDm: vi.fn(async (..._args: unknown[]) => null as unknown) }));
+vi.mock("@/lib/smart/dm-answer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/smart/dm-answer")>()),
+  decideDm: mockDecideDm,
 }));
 
 vi.mock("@/lib/utils/rate-limiter", () => ({
@@ -917,6 +925,17 @@ describe("DM Worker — Full Pipeline", () => {
 });
 
 describe("DM Worker — one private reply per comment", () => {
+  it("a comment matching START, TOOLS and BUILD gets exactly one answer: the earliest keyword's campaign", async () => {
+    mockMatchKeywords.mockReturnValue({ matched: true, matchedKeyword: "x" });
+    mockPrisma.automation.findMany.mockResolvedValue(
+      ["BUILD", "START", "TOOLS"].map((k) => ({ ...mockAutomation, id: `auto_${k}`, name: k, keywords: [k] }))
+    );
+    await getProcessor()(createMockJob({ ...mockJobData, commentText: "start, tools or build? all of it" }));
+    expect(mockSendPrivateReply.mock.calls.length + mockSendPrivateReplyWithLinkButton.mock.calls.length).toBe(1);
+    const logged = mockPrisma.dmLog.create.mock.calls.map((c) => (c[0] as { data: { automationId: string } }).data.automationId);
+    expect(new Set(logged)).toEqual(new Set(["auto_START"]));
+  });
+
   it("should skip a campaign when another already used the comment's private reply", async () => {
     mockPrisma.dmLog.findFirst.mockImplementation(
       async (args: { where?: { status?: string } } = {}) =>
@@ -1343,6 +1362,14 @@ describe("DM Worker — welcome message and ice breakers", () => {
     mockRecordInbound.mockResolvedValueOnce({ firstContact: true });
     await getProcessor()(dm());
     expect(mockSendDirectMessage).toHaveBeenCalledWith("decrypted_token", "ig_456", "new_person", "Hi! Thanks for writing.");
+  });
+
+  it("answers a DM in the account's own name, never another brand's", async () => {
+    mockPrisma.instagramAccount.findUnique.mockResolvedValue({ ...account, welcomeMessageEnabled: false, smartDmAnswersEnabled: true, name: "Rabee", username: "rabeehanzla", knowledgeUrl: null, workspaceId: "workspace_123" });
+    mockDecideDm.mockResolvedValueOnce({ category: "question", reply: "Happy to help." });
+    await getProcessor()(dm({ messageText: "is the thing from your reel free?" }));
+    expect(mockDecideDm).toHaveBeenCalledWith(expect.objectContaining({ brand: "Rabee" }));
+    expect(mockSendDirectMessage).toHaveBeenCalledWith("decrypted_token", "ig_456", "new_person", "Happy to help.");
   });
 
   it("does not welcome someone who wrote before", async () => {

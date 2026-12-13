@@ -1,0 +1,193 @@
+# Slipnote — the VentureOS self-hosted stack, deployed by Dokploy (Compose type).
+#
+# `docs/deploy-dokploy.md` upstream describes the Nixpacks route: two separate
+# Dokploy Applications, a nixpacks.toml to pin Node, and NIXPACKS_BUILD_CMD /
+# NIXPACKS_START_CMD environment variables to override the detected scripts.
+# This file takes the other route the repository already supports — the
+# Dockerfile — which makes all four of that guide's gotchas moot: Node is pinned
+# by `FROM node:20-slim`, the build and start commands are explicit here rather
+# than smuggled through environment variables, `prisma migrate deploy` runs at
+# START (gotcha #3) because the database is only reachable once the container is
+# on this network, and the cron scheduler is a service instead of a note.
+#
+# Pattern rules are Dokploy's, learned from the VentureOS production compose:
+#   - NO traefik service and no routing labels. Dokploy runs the shared Traefik
+#     and generates routes from DOMAIN RECORDS held against this compose, not
+#     from container labels — its Traefik reads a file provider, so labels here
+#     would be inert.
+#   - Only the service that needs a public hostname joins `dokploy-network`.
+#     Postgres, Redis, the worker and the cron scheduler have no published ports
+#     and no domain record.
+#
+# Environment (set in the Dokploy env UI, never in this file — see
+# docs/venture-os-service-token.md):
+#   POSTGRES_PASSWORD, NEXTAUTH_URL, NEXTAUTH_SECRET, CRON_SECRET,
+#   ENCRYPTION_KEY, SERVICE_TOKEN, ALLOWED_EMAILS, EMAIL_FROM,
+#   EMAIL_SERVER or RESEND_API_KEY, INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET,
+#   FACEBOOK_APP_SECRET, WEBHOOK_VERIFY_TOKEN, META_GRAPH_API_VERSION
+
+#
+# Database name and role: POSTGRES_DB and POSTGRES_USER. They default to the
+# pre-rename names because an instance created before December 2026 has a
+# volume that holds a database and a role called `openreply`, and a compose that
+# asked for anything else would lock that instance out of its own data. A new
+# install sets both to `slipnote`. docs/migrations/rename-database.md renames an
+# existing instance and is the step after which this default flips.
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-openreply}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-openreply}
+  REDIS_URL: redis://redis:6379
+  NEXTAUTH_URL: ${NEXTAUTH_URL}
+  NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+  CRON_SECRET: ${CRON_SECRET}
+  # A 32-byte hex key. Every Instagram access token in the database is
+  # encrypted with it, so web, worker and cron must all read the SAME value or
+  # sends fail to decrypt with no other symptom.
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+  # The bearer POST /api/service/capture-flows checks. Absent, that route
+  # answers 401 to everything and logs the reason; see lib/service-auth.ts.
+  SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+  # NOT optional on a public hostname. Without it, anyone who reaches the login
+  # page can request a magic link and is given their own workspace on our
+  # instance.
+  ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  EMAIL_SERVER: ${EMAIL_SERVER:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  META_GRAPH_API_VERSION: ${META_GRAPH_API_VERSION:-v25.0}
+  INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+  # Set: Instagram API with Unified Login (lib/env.ts isUnifiedLogin). Unset: Instagram Login.
+  META_CONFIG_ID: ${META_CONFIG_ID:-}
+  INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+  FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+  WEBHOOK_VERIFY_TOKEN: ${WEBHOOK_VERIFY_TOKEN:-}
+  # Smart replies (lib/smart/llm.ts). Gemini Flash by default, rotating over
+  # this key pool on 429; Claude only when this service has its OWN key.
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_API_KEY_1: ${GEMINI_API_KEY_1:-}
+  GEMINI_API_KEY_2: ${GEMINI_API_KEY_2:-}
+  GEMINI_API_KEY_3: ${GEMINI_API_KEY_3:-}
+  GEMINI_API_KEY_4: ${GEMINI_API_KEY_4:-}
+  GEMINI_API_KEY_5: ${GEMINI_API_KEY_5:-}
+  GEMINI_API_KEY_6: ${GEMINI_API_KEY_6:-}
+  GEMINI_API_KEY_7: ${GEMINI_API_KEY_7:-}
+  GEMINI_API_KEY_8: ${GEMINI_API_KEY_8:-}
+  GEMINI_API_KEY_9: ${GEMINI_API_KEY_9:-}
+  GEMINI_API_KEY_10: ${GEMINI_API_KEY_10:-}
+  GEMINI_API_KEY_11: ${GEMINI_API_KEY_11:-}
+  GEMINI_API_KEY_12: ${GEMINI_API_KEY_12:-}
+  # The old variable name is still read, so an instance set up before the rename keeps its key.
+  ANTHROPIC_API_KEY: ${SLIPNOTE_ANTHROPIC_API_KEY:-${OPENREPLY_ANTHROPIC_API_KEY:-}}
+  # Claude Sonnet on the subscription, via the host's slipnote-claude-bridge on
+  # this compose network's gateway. Unset: Gemini, as before.
+  CLAUDE_BRIDGE_URL: ${CLAUDE_BRIDGE_URL:-}
+  CLAUDE_BRIDGE_TOKEN: ${CLAUDE_BRIDGE_TOKEN:-}
+  SMART_REPLY_GEMINI_MODEL: ${SMART_REPLY_GEMINI_MODEL:-}
+  SMART_REPLY_CLAUDE_MODEL: ${SMART_REPLY_CLAUDE_MODEL:-}
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-openreply}
+      POSTGRES_USER: ${POSTGRES_USER:-openreply}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # The queue holds jobs that owe a stranger a reply. `appendonly` is what
+    # keeps a pending DM across a restart of this container.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  # The Next.js dashboard, the Instagram OAuth callback, the Meta webhook
+  # receiver, and POST /api/service/capture-flows. The only service with a
+  # public hostname.
+  web:
+    image: slipnote:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Migrations run here, at start, not in the build: a Docker build has no
+    # route to this network and `prisma migrate deploy` would fail P1001
+    # (upstream docs/deploy-dokploy.md, gotcha #3). Web owns them rather than
+    # the worker so exactly one process applies them.
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run start"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: *app-env
+    # Liveness, not readiness. `/api/health` reports 503 until the worker has
+    # written a heartbeat, which is correct for an operator and wrong for a
+    # dependency gate — the cron service below waits on this, and a web that
+    # never goes "healthy" until the worker is up, while the worker waits for
+    # nothing, would deadlock the first boot. `fetch` rejects only on a
+    # transport failure, so any HTTP answer at all passes.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(()=>process.exit(0)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks: [dokploy-network, internal]
+
+  # The long-running process that actually sends the DMs. It cannot be a
+  # serverless function, which is the reason this deployment exists at all.
+  worker:
+    image: slipnote:latest
+    restart: unless-stopped
+    command: ["npm", "run", "worker"]
+    depends_on:
+      web:
+        condition: service_healthy
+    environment: *app-env
+    networks: [internal]
+
+  # The scheduler for /api/cron. Nothing outside Vercel reads vercel.json's
+  # `crons` block, so without this service `refresh-tokens` never runs, the
+  # Instagram token expires, and every campaign stops answering with no error
+  # anywhere (upstream docs/deploy-dokploy.md, gotcha #4).
+  cron:
+    image: slipnote:latest
+    restart: unless-stopped
+    command: ["sh", "scripts/cron.sh"]
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      CRON_BASE_URL: http://web:3000
+    networks: [internal]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  dokploy-network:
+    external: true
+  internal:

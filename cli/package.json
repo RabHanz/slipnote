@@ -1,0 +1,10 @@
+{
+  "name": "slipnote",
+  "version": "1.0.0",
+  "description": "Slipnote from the terminal and from any agent: every app action as a command, plus `slipnote init` to add the Slipnote MCP server to Claude Code, Cursor and Codex.",
+  "license": "FSL-1.1-MIT",
+  "type": "module",
+  "bin": { "slipnote": "bin/slipnote.mjs" },
+  "files": ["bin"],
+  "engines": { "node": ">=18" }
+}

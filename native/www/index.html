@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slipnote</title>
+<style>
+  /* Mirrors lib/brand.ts (paper, ink). */
+  :root { --paper: #f1ece2; --ink: #1b1a17; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink);
+    font: 16px/1.5 system-ui, sans-serif; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); box-sizing: border-box; }
+  main { max-width: 22rem; }
+  h1 { font: 400 2rem/1.1 Georgia, serif; margin: 0 0 .75rem; }
+  p { margin: 0 0 1rem; }
+  button { font: inherit; font-weight: 600; padding: .75rem 1.25rem; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Can't reach Slipnote</h1>
+  <p>This phone is offline, or the server didn't answer. Your keywords keep running on the server, so replies still go out while you wait.</p>
+  <button type="button" onclick="location.href = (window.Capacitor && Capacitor.getServerUrl ? Capacitor.getServerUrl() : '/')">Try again</button>
+</main>
+</body>
+</html>

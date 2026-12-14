@@ -1,0 +1,80 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`follower history storage > writes estimated days in one transaction that never touches an observed day 1`] = `
+[
+  [
+    "getFollowerCountSeries",
+    "tok",
+    "ig1",
+  ],
+  [
+    "followerSnapshot.updateMany",
+    {
+      "data": {
+        "followersCount": 116,
+      },
+      "where": {
+        "backfilled": true,
+        "date": 2026-12-12T00:00:00.000Z,
+        "instagramAccountId": "acc1",
+      },
+    },
+  ],
+  [
+    "followerSnapshot.updateMany",
+    {
+      "data": {
+        "followersCount": 115,
+      },
+      "where": {
+        "backfilled": true,
+        "date": 2026-12-13T00:00:00.000Z,
+        "instagramAccountId": "acc1",
+      },
+    },
+  ],
+  [
+    "followerSnapshot.updateMany",
+    {
+      "data": {
+        "followersCount": 120,
+      },
+      "where": {
+        "backfilled": true,
+        "date": 2026-12-14T00:00:00.000Z,
+        "instagramAccountId": "acc1",
+      },
+    },
+  ],
+  [
+    "followerSnapshot.createMany",
+    {
+      "data": [
+        {
+          "backfilled": true,
+          "date": 2026-12-12T00:00:00.000Z,
+          "followersCount": 116,
+          "instagramAccountId": "acc1",
+        },
+        {
+          "backfilled": true,
+          "date": 2026-12-13T00:00:00.000Z,
+          "followersCount": 115,
+          "instagramAccountId": "acc1",
+        },
+        {
+          "backfilled": true,
+          "date": 2026-12-14T00:00:00.000Z,
+          "followersCount": 120,
+          "instagramAccountId": "acc1",
+        },
+      ],
+      "skipDuplicates": true,
+    },
+  ],
+  [
+    "$transaction",
+    4,
+  ],
+]
+`;

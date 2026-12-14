@@ -1,0 +1,245 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`members.invite > adds a person who already has an account straight to the workspace 1`] = `
+[
+  [
+    "workspaceHas",
+    "w1",
+    "team_seats",
+  ],
+  [
+    "user.findUnique",
+    {
+      "select": {
+        "id": true,
+      },
+      "where": {
+        "email": "pat@x.test",
+      },
+    },
+  ],
+  [
+    "workspaceMember.findUnique",
+    {
+      "select": {
+        "role": true,
+      },
+      "where": {
+        "workspaceId_userId": {
+          "userId": "u9",
+          "workspaceId": "w1",
+        },
+      },
+    },
+  ],
+  [
+    "workspaceMember.upsert",
+    {
+      "create": {
+        "role": "ADMIN",
+        "userId": "u9",
+        "workspaceId": "w1",
+      },
+      "update": {
+        "role": "ADMIN",
+      },
+      "where": {
+        "workspaceId_userId": {
+          "userId": "u9",
+          "workspaceId": "w1",
+        },
+      },
+    },
+  ],
+]
+`;
+
+exports[`members.invite > invites a new email as a member by default, with a fresh token and expiry 1`] = `
+[
+  [
+    "workspaceHas",
+    "w1",
+    "team_seats",
+  ],
+  [
+    "user.findUnique",
+    {
+      "select": {
+        "id": true,
+      },
+      "where": {
+        "email": "new@x.test",
+      },
+    },
+  ],
+  [
+    "workspaceInvitation.upsert",
+    {
+      "create": {
+        "email": "new@x.test",
+        "expiresAt": 2026-12-28T00:00:00.000Z,
+        "invitedByUserId": "u-me",
+        "role": "MEMBER",
+        "token": "tok1",
+        "workspaceId": "w1",
+      },
+      "update": {
+        "expiresAt": 2026-12-28T00:00:00.000Z,
+        "invitedByUserId": "u-me",
+        "role": "MEMBER",
+        "status": "PENDING",
+        "token": "tok1",
+      },
+      "where": {
+        "workspaceId_email": {
+          "email": "new@x.test",
+          "workspaceId": "w1",
+        },
+      },
+    },
+  ],
+]
+`;
+
+exports[`members.invite > refuses a bad email with the validation details 1`] = `
+{
+  "details": {
+    "fieldErrors": {
+      "email": [
+        "Invalid email address",
+      ],
+      "role": [
+        "Invalid option: expected one of "ADMIN"|"MEMBER"",
+      ],
+    },
+    "formErrors": [],
+  },
+  "error": "Invalid invitation",
+  "success": false,
+}
+`;
+
+exports[`members.list > returns members, pending invitations with their links, and the caller's role 1`] = `
+{
+  "body": {
+    "data": {
+      "currentUserRole": "MEMBER",
+      "invitations": [
+        {
+          "createdAt": 2026-12-06T00:00:00.000Z,
+          "email": "new@x.test",
+          "expiresAt": 2026-12-20T00:00:00.000Z,
+          "id": "i1",
+          "inviteUrl": "https://app.test/invite/abc",
+          "role": "MEMBER",
+          "token": "abc",
+        },
+      ],
+      "members": [
+        {
+          "createdAt": 2026-01-01T00:00:00.000Z,
+          "id": "m1",
+          "role": "OWNER",
+          "user": {
+            "email": "o@x.test",
+            "id": "u1",
+            "name": "Owner",
+          },
+        },
+      ],
+    },
+    "success": true,
+  },
+  "headers": undefined,
+  "kind": "json",
+  "status": 200,
+}
+`;
+
+exports[`members.list > returns members, pending invitations with their links, and the caller's role 2`] = `
+[
+  [
+    "workspaceMember.findMany",
+    {
+      "orderBy": [
+        {
+          "role": "asc",
+        },
+        {
+          "createdAt": "asc",
+        },
+      ],
+      "select": {
+        "createdAt": true,
+        "id": true,
+        "role": true,
+        "user": {
+          "select": {
+            "email": true,
+            "id": true,
+            "name": true,
+          },
+        },
+      },
+      "where": {
+        "workspaceId": "w1",
+      },
+    },
+  ],
+  [
+    "workspaceInvitation.findMany",
+    {
+      "orderBy": {
+        "createdAt": "desc",
+      },
+      "select": {
+        "createdAt": true,
+        "email": true,
+        "expiresAt": true,
+        "id": true,
+        "role": true,
+        "token": true,
+      },
+      "where": {
+        "status": "PENDING",
+        "workspaceId": "w1",
+      },
+    },
+  ],
+]
+`;
+
+exports[`members.remove > removes a member and withdraws an invitation in one call 1`] = `
+[
+  [
+    "workspaceMember.findFirst",
+    {
+      "where": {
+        "id": "m2",
+        "workspaceId": "w1",
+      },
+    },
+  ],
+  [
+    "workspaceMember.delete",
+    {
+      "where": {
+        "id": "m2",
+      },
+    },
+  ],
+  [
+    "workspaceInvitation.updateMany",
+    {
+      "data": {
+        "status": "REVOKED",
+      },
+      "where": {
+        "id": "i1",
+        "status": "PENDING",
+        "workspaceId": "w1",
+      },
+    },
+  ],
+]
+`;

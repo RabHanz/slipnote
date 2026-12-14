@@ -3,6 +3,7 @@ import FollowerChart from "@/components/follower-chart";
 import { InstallCard } from "@/components/pwa";
 import StatCard from "@/components/stat-card";
 import type { OverviewResponse } from "@/lib/capabilities/handlers/overview";
+import { compactNumber } from "@/lib/utils/numbers";
 
 /** The post ranges the overview can sum over. */
 export const RANGE_OPTIONS = [
@@ -23,12 +24,9 @@ const METRICS = [
 
 const CONNECT_URL = "/api/instagram/connect";
 
-/** 1.3M, 45.6K, 999; a dash when Instagram gave no number. */
-export function compactNumber(n: number | null): string {
-  if (n === null) return "—";
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
+/** A dash when Instagram gave no number. */
+function statValue(n: number | null): string {
+  return n === null ? "—" : compactNumber(n);
 }
 
 function postDay(iso: string): string {
@@ -119,7 +117,7 @@ export function OverviewView({ data, accountId, count, onAccountChange, onCountC
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
         {METRICS.map(({ key, label }) => (
-          <StatCard key={key} label={label} value={compactNumber(totals[key])} />
+          <StatCard key={key} label={label} value={statValue(totals[key])} />
         ))}
       </div>
 
@@ -189,7 +187,7 @@ function PostsTable({ posts }: { posts: OverviewResponse["posts"] }) {
                     </td>
                     {METRICS.map(({ key }) => (
                       <td key={key} className="py-3 px-3 text-right text-muted">
-                        {compactNumber(post[key])}
+                        {statValue(post[key])}
                       </td>
                     ))}
                     <td className="py-3 pl-3 text-right text-zinc-500">{postDay(post.timestamp)}</td>

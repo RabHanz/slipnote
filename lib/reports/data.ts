@@ -1,12 +1,17 @@
-import { prisma } from "@/lib/db/client";
-import {
-  calculateCtr,
-  normalizeTopKeywords,
-  summarizeDmStatuses,
-} from "@/lib/tracking/analytics";
-import { buildReportUrl, isReportBranded } from "@/lib/reports/share";
+/**
+ * The public report for a campaign whose owner turned sharing on. Anyone with
+ * the link can read it, so it carries totals only: no commenter, message or
+ * log row leaves this function.
+ */
 
-function getHostname(url: string) {
+import { prisma } from "@/lib/db/client";
+import { buildReportUrl, isReportBranded } from "@/lib/reports/share";
+import { calculateCtr, normalizeTopKeywords, summarizeDmStatuses } from "@/lib/tracking/analytics";
+
+const DAYS_SHOWN = 7;
+
+/** "example.com" for a link's destination (www. dropped); the raw text if it isn't a URL. */
+function hostOf(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
   } catch {
@@ -14,24 +19,21 @@ function getHostname(url: string) {
   }
 }
 
-function getDayWindow(daysAgo: number) {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  start.setDate(start.getDate() - daysAgo);
-
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-
-  return { start, end };
+/** The server's calendar days, oldest first, ending today: [start, next day's start). */
+function lastDays(count: number): Array<{ start: Date; end: Date }> {
+  const today = new Date();
+  return Array.from({ length: count }, (_, i) => {
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (count - 1 - i));
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    return { start, end };
+  });
 }
 
+/** The shared report for this link, or null when there is no such link or sharing was turned off. */
 export async function getCampaignReportBySlug(shareSlug: string) {
-  const automation = await prisma.automation.findFirst({
-    where: {
-      reportShareSlug: shareSlug,
-      reportShareEnabled: true,
-      deletedAt: null,
-    },
+  const campaign = await prisma.automation.findFirst({
+    where: { reportShareSlug: shareSlug, reportShareEnabled: true, deletedAt: null },
     select: {
       id: true,
       workspaceId: true,
@@ -43,144 +45,80 @@ export async function getCampaignReportBySlug(shareSlug: string) {
       createdAt: true,
       updatedAt: true,
       reportShareSlug: true,
-      workspace: {
-        select: {
-          name: true,
-        },
-      },
-      instagramAccount: {
-        select: {
-          username: true,
-        },
-      },
+      workspace: { select: { name: true } },
+      instagramAccount: { select: { username: true } },
       trackedLinks: {
-        select: {
-          id: true,
-          slug: true,
-          destinationUrl: true,
-          _count: { select: { clicks: true } },
-        },
+        select: { id: true, slug: true, destinationUrl: true, _count: { select: { clicks: true } } },
         orderBy: { createdAt: "asc" },
       },
     },
   });
+  if (!campaign?.reportShareSlug) return null;
 
-  if (!automation || !automation.reportShareSlug) {
-    return null;
-  }
+  // Every count below is scoped to this campaign in its own workspace.
+  const own = { workspaceId: campaign.workspaceId, automationId: campaign.id };
 
-  const [statusRows, clickCount, keywordRows, latestSentLog] =
-    await Promise.all([
-      prisma.dmLog.groupBy({
-        by: ["status"],
-        where: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-        },
-        _count: { _all: true },
-      }),
-      prisma.linkClick.count({
-        where: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-        },
-      }),
-      prisma.dmLog.groupBy({
-        by: ["matchedKeyword"],
-        where: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          matchedKeyword: { not: null },
-        },
-        _count: { _all: true },
-      }),
-      prisma.dmLog.findFirst({
-        where: {
-          workspaceId: automation.workspaceId,
-          automationId: automation.id,
-          status: "SENT",
-        },
-        orderBy: { dmSentAt: "desc" },
-        select: { dmSentAt: true, createdAt: true },
-      }),
-    ]);
+  const [byStatus, clicks, byKeyword, lastSent] = await Promise.all([
+    prisma.dmLog.groupBy({ by: ["status"], where: own, _count: { _all: true } }),
+    prisma.linkClick.count({ where: own }),
+    prisma.dmLog.groupBy({
+      by: ["matchedKeyword"],
+      where: { ...own, matchedKeyword: { not: null } },
+      _count: { _all: true },
+    }),
+    prisma.dmLog.findFirst({
+      where: { ...own, status: "SENT" },
+      orderBy: { dmSentAt: "desc" },
+      select: { dmSentAt: true, createdAt: true },
+    }),
+  ]);
 
-  const statusSummary = summarizeDmStatuses(
-    statusRows.map((row) => ({
-      status: row.status,
-      _count: row._count._all,
-    }))
-  );
+  const statuses = summarizeDmStatuses(byStatus.map((row) => ({ status: row.status, _count: row._count._all })));
   const topKeywords = normalizeTopKeywords(
-    keywordRows.map((row) => ({
-      matchedKeyword: row.matchedKeyword,
-      _count: row._count._all,
-    }))
+    byKeyword.map((row) => ({ matchedKeyword: row.matchedKeyword, _count: row._count._all }))
   );
-  const daily = await Promise.all(
-    Array.from({ length: 7 }, async (_, index) => {
-      const daysAgo = 6 - index;
-      const { start, end } = getDayWindow(daysAgo);
-      const [sent, clicks] = await Promise.all([
-        prisma.dmLog.count({
-          where: {
-            workspaceId: automation.workspaceId,
-            automationId: automation.id,
-            status: "SENT",
-            createdAt: { gte: start, lt: end },
-          },
-        }),
-        prisma.linkClick.count({
-          where: {
-            workspaceId: automation.workspaceId,
-            automationId: automation.id,
-            createdAt: { gte: start, lt: end },
-          },
-        }),
-      ]);
 
-      return {
-        date: start.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        }),
-        sent,
-        clicks,
-      };
+  const daily = await Promise.all(
+    lastDays(DAYS_SHOWN).map(async ({ start, end }) => {
+      const that = { createdAt: { gte: start, lt: end } };
+      const [sent, dayClicks] = await Promise.all([
+        prisma.dmLog.count({ where: { ...own, status: "SENT", ...that } }),
+        prisma.linkClick.count({ where: { ...own, ...that } }),
+      ]);
+      return { date: start.toLocaleDateString("en-US", { month: "short", day: "numeric" }), sent, clicks: dayClicks };
     })
   );
 
   return {
-    shareSlug: automation.reportShareSlug,
-    reportUrl: buildReportUrl(automation.reportShareSlug),
+    shareSlug: campaign.reportShareSlug,
+    reportUrl: buildReportUrl(campaign.reportShareSlug),
     generatedAt: new Date(),
     branded: isReportBranded(),
-    workspace: {
-      name: automation.workspace.name,
-    },
+    workspace: { name: campaign.workspace.name },
     campaign: {
-      name: automation.name,
-      goal: automation.goal,
-      postUrl: automation.postUrl,
-      keywords: automation.keywords,
-      isActive: automation.isActive,
-      createdAt: automation.createdAt,
-      updatedAt: automation.updatedAt,
-      instagramUsername: automation.instagramAccount.username,
+      name: campaign.name,
+      goal: campaign.goal,
+      postUrl: campaign.postUrl,
+      keywords: campaign.keywords,
+      isActive: campaign.isActive,
+      createdAt: campaign.createdAt,
+      updatedAt: campaign.updatedAt,
+      instagramUsername: campaign.instagramAccount.username,
     },
     metrics: {
-      sent: statusSummary.sent,
-      skipped: statusSummary.skipped,
-      failed: statusSummary.failed,
-      clicks: clickCount,
-      ctr: calculateCtr(clickCount, statusSummary.sent),
-      latestSentAt: latestSentLog?.dmSentAt ?? latestSentLog?.createdAt ?? null,
+      sent: statuses.sent,
+      skipped: statuses.skipped,
+      failed: statuses.failed,
+      clicks,
+      ctr: calculateCtr(clicks, statuses.sent),
+      // Older logs have no send time; their creation time is the closest thing.
+      latestSentAt: lastSent?.dmSentAt ?? lastSent?.createdAt ?? null,
     },
     topKeywords,
     daily,
-    trackedLinks: automation.trackedLinks.map((link) => ({
+    trackedLinks: campaign.trackedLinks.map((link) => ({
       slug: link.slug,
-      destinationHost: getHostname(link.destinationUrl),
+      destinationHost: hostOf(link.destinationUrl),
       clicks: link._count.clicks,
     })),
   };

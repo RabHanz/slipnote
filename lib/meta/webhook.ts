@@ -1,110 +1,156 @@
-import { createHmac, timingSafeEqual } from "crypto";
+/**
+ * Instagram webhook intake: signature verification and parsing of the raw
+ * payload into the events the route queues.
+ *
+ * Every parser reads only `object: "instagram"` payloads and drops anything the
+ * connected account did itself (its own comments, echoes, self-messages): acting
+ * on those would make the account reply to itself.
+ *
+ * Adding a new signal is one small parser: map `feedChanges(payload, fields)`
+ * (for `changes`) or `inboundMessaging(payload)` (for `messaging` items sent by
+ * someone else) through `collect`, returning an event or nothing per item, then
+ * call it from the route.
+ */
+import { createHmac, timingSafeEqual } from "node:crypto";
 
-export function verifyWebhookSignature(
-  payload: string,
-  signature: string | null
-): boolean {
+// ---------------------------------------------------------------------------
+// Signature
+// ---------------------------------------------------------------------------
+
+/**
+ * The secrets a webhook may be signed with. Instagram-Login apps sign with the
+ * Instagram app secret and Facebook-Login apps with the Facebook one. Both belong
+ * to the same app, so a match on either is accepted rather than guessing which
+ * one Meta used for this app type.
+ */
+function signingSecrets(): string[] {
+  const configured = [process.env.FACEBOOK_APP_SECRET, process.env.INSTAGRAM_APP_SECRET].filter(
+    (secret): secret is string => Boolean(secret)
+  );
+  if (!configured.length) {
+    throw new Error("FACEBOOK_APP_SECRET or INSTAGRAM_APP_SECRET is required to verify webhooks");
+  }
+  return configured;
+}
+
+/** `sha256=<hex HMAC of the body>`, the format of Meta's X-Hub-Signature-256 header. */
+function expectedSignature(body: string, secret: string): Buffer {
+  return Buffer.from(`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`);
+}
+
+/**
+ * Check Meta's signature header against the raw request body. A missing or
+ * wrong signature is false; only a deployment with no app secret throws, since
+ * that is a configuration error rather than a bad request.
+ */
+export function verifyWebhookSignature(payload: string, signature: string | null): boolean {
   if (!signature) return false;
 
-  // Instagram-Login apps sign webhooks with the Instagram app secret, while
-  // Facebook-Login apps use the Facebook app secret. Both belong to the same
-  // app, so accept a signature that matches either — this avoids a config
-  // guess about which key Meta uses for a given app type.
-  const secrets = [
-    process.env.FACEBOOK_APP_SECRET,
-    process.env.INSTAGRAM_APP_SECRET,
-  ].filter((s): s is string => Boolean(s));
-
-  if (secrets.length === 0) {
-    throw new Error(
-      "FACEBOOK_APP_SECRET or INSTAGRAM_APP_SECRET is required to verify webhooks"
-    );
-  }
-
-  return secrets.some((secret) => {
-    const expected =
-      "sha256=" + createHmac("sha256", secret).update(payload).digest("hex");
-    try {
-      return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
-    } catch {
-      return false;
-    }
+  const received = Buffer.from(signature);
+  return signingSecrets().some((secret) => {
+    const expected = expectedSignature(payload, secret);
+    // The expected length is public (a fixed-size digest), so checking it first
+    // leaks nothing; timingSafeEqual itself demands equal lengths.
+    return received.length === expected.length && timingSafeEqual(received, expected);
   });
 }
 
-export interface WebhookCommentEvent {
+// ---------------------------------------------------------------------------
+// Payload shape: only the fields we read
+// ---------------------------------------------------------------------------
+
+type Party = { id?: string };
+
+/** How a thread was opened from outside: an ig.me `?ref=` link, or an ad (source "ADS"). */
+type Referral = { ref?: string; source?: string; type?: string; ad_id?: string };
+
+/** The value of a `comments` or `live_comments` feed change. */
+type CommentValue = {
+  id?: string;
+  /** Older deliveries name the comment id this way. */
+  comment_id?: string;
+  text?: string;
+  from?: Party & { username?: string };
+  media?: Party & {
+    /**
+     * Sent when media_product_type is "AD": the ad copy has a media id of its
+     * own, and this names the organic post it was boosted from.
+     */
+    original_media_id?: string;
+    ad_id?: string;
+    media_product_type?: string;
+  };
+  /** Older deliveries name the media id this way. */
+  media_id?: string;
+};
+
+/** Message flags for things we never act on. */
+const IGNORED_MESSAGE_FLAGS = ["is_echo", "is_deleted", "is_unsupported"] as const;
+
+type InboundMessage = Partial<Record<(typeof IGNORED_MESSAGE_FLAGS)[number], boolean>> & {
+  mid?: string;
+  text?: string;
+  attachments?: { type?: string; payload?: { url?: string } }[];
+  /** Present on a reply to one of the account's stories. */
+  reply_to?: { mid?: string; story?: Party & { url?: string } };
+  /** Present when the person tapped one of our quick-reply buttons. */
+  quick_reply?: { payload?: string };
+  /** Present on the first message after a Click-to-Instagram-Direct ad. */
+  referral?: Referral;
+};
+
+/** One `messaging` item; which keys are set says what happened. */
+type MessagingItem = {
+  sender?: Party;
+  recipient?: Party;
+  timestamp?: number;
+  message?: InboundMessage;
+  /** A tap on a button of a message we sent. */
+  postback?: { mid?: string; title?: string; payload?: string };
+  /** An ig.me link with `?ref=` opened a thread that already existed. */
+  referral?: Referral;
+  /** A read receipt. */
+  read?: { watermark?: number; seq?: number };
+};
+
+type Entry = {
+  /** The connected Instagram account this entry is for. */
+  id: string;
+  time: number;
+  changes?: { field: string; value: CommentValue }[];
+  messaging?: MessagingItem[];
+};
+
+type WebhookPayload = { object: string; entry: Entry[] };
+
+// ---------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------
+
+/** Every event names the connected account it arrived for. */
+interface AccountEvent {
   instagramAccountId: string;
+}
+
+export interface WebhookCommentEvent extends AccountEvent {
   commentId: string;
   commentText: string;
   commenterId: string;
   commenterName?: string;
   mediaId: string;
   /**
-   * Set only when the comment was left on an ad: the id of the organic post
-   * the ad was created from. Campaigns are configured against that post, so
-   * matching has to consider it as well as mediaId.
+   * Only for a comment on an ad: the organic post the ad was made from.
+   * Campaigns point at that post, so matching checks it alongside mediaId.
    */
   originalMediaId?: string;
   /** A comment during an Instagram Live (field live_comments). */
   live?: boolean;
 }
 
-type Referral = { ref?: string; source?: string; type?: string; ad_id?: string };
-
-interface WebhookEntry {
-  id: string;
-  time: number;
-  changes?: Array<{
-    field: string;
-    value: {
-      id?: string;
-      comment_id?: string;
-      text?: string;
-      from?: {
-        id?: string;
-        username?: string;
-      };
-      media?: {
-        id?: string;
-        // Present when media_product_type is "AD": the ad copy gets its own
-        // media id, and this points back to the post it was boosted from.
-        original_media_id?: string;
-        ad_id?: string;
-        media_product_type?: string;
-      };
-      media_id?: string;
-    };
-  }>;
-  messaging?: Array<{
-    sender?: { id?: string };
-    recipient?: { id?: string };
-    postback?: { mid?: string; title?: string; payload?: string };
-    // An ig.me link with ?ref= opened an existing conversation.
-    referral?: Referral;
-    timestamp?: number;
-    read?: { watermark?: number; seq?: number };
-    message?: {
-      mid?: string;
-      text?: string;
-      is_echo?: boolean;
-      is_deleted?: boolean;
-      is_unsupported?: boolean;
-      attachments?: Array<{ type?: string; payload?: { url?: string } }>;
-      // A reply to one of the account's stories carries the story here.
-      reply_to?: { mid?: string; story?: { id?: string; url?: string } };
-      // Set when the person tapped one of our quick-reply buttons.
-      quick_reply?: { payload?: string };
-      // The first message after a Click-to-Instagram-Direct ad (source ADS).
-      referral?: Referral;
-    };
-  }>;
-}
-
 /** What kind of inbound message this is; each kind has its own trigger. */
 export type MessageKind = "dm" | "story_reply" | "story_mention" | "referral" | "ad";
 
-export interface WebhookMessageEvent {
-  instagramAccountId: string;
+export interface WebhookMessageEvent extends AccountEvent {
   messageId: string;
   messageText: string;
   senderId: string;
@@ -114,215 +160,176 @@ export interface WebhookMessageEvent {
   adId?: string;
 }
 
-export interface WebhookPostbackEvent {
-  instagramAccountId: string;
+/** An event about one person (by IGSID) in the account's DMs. */
+interface PersonEvent extends AccountEvent {
   userId: string;
+}
+
+export interface WebhookPostbackEvent extends PersonEvent {
   payload: string;
   mid?: string;
 }
 
-export interface WebhookReadEvent {
-  instagramAccountId: string;
-  userId: string;
+export interface WebhookReadEvent extends PersonEvent {
   watermark?: number;
 }
 
-interface WebhookPayload {
-  object: string;
-  entry: WebhookEntry[];
+// ---------------------------------------------------------------------------
+// Traversal shared by every parser
+// ---------------------------------------------------------------------------
+
+/** The entries of an Instagram payload; none for any other object type. */
+function instagramEntries(payload: WebhookPayload): Entry[] {
+  return payload.object === "instagram" ? (payload.entry ?? []) : [];
 }
 
-export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
-  const events: WebhookCommentEvent[] = [];
-
-  if (payload.object !== "instagram") {
-    return events;
-  }
-
-  for (const entry of payload.entry ?? []) {
+/** Feed changes of the given fields, with the account they belong to. */
+function* feedChanges(payload: WebhookPayload, fields: ReadonlySet<string>) {
+  for (const entry of instagramEntries(payload)) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== "comments" && change.field !== "live_comments") continue;
-
-      const value = change.value;
-      const commentId = value?.id ?? value?.comment_id;
-      const mediaId = value?.media?.id ?? value?.media_id;
-      // A comment on a boosted post arrives with the ad's media id, while the
-      // campaign is set up against the organic post. Keep both so the worker
-      // can match either one.
-      const originalMediaId =
-        value?.media?.original_media_id === mediaId
-          ? undefined
-          : value?.media?.original_media_id;
-      const commenterId = value?.from?.id;
-
-      if (!entry.id || !commentId || !mediaId || !commenterId) {
-        continue;
-      }
-
-      // Skip the connected account's own comments and comment replies.
-      // A private reply to yourself is rejected by Meta, so queueing one
-      // only produces a failed log and wasted retries.
-      if (commenterId === entry.id) {
-        continue;
-      }
-
-      events.push({
-        instagramAccountId: entry.id,
-        commentId,
-        commentText: value.text ?? "",
-        commenterId,
-        commenterName: value.from?.username,
-        mediaId,
-        originalMediaId,
-        ...(change.field === "live_comments" ? { live: true } : {}),
-      });
+      if (fields.has(change.field)) yield { entry, field: change.field, value: change.value };
     }
   }
-
-  return events;
 }
 
 /**
- * Parse button-tap postbacks (from an opening DM's button) out of a webhook
- * payload. Each event carries the tapping user's IGSID and our postback payload.
+ * Messaging items that have a sender and an account (the entry id, or the
+ * recipient when the entry carries none) and were not sent by the account to
+ * itself, which also covers echoes of its own actions.
  */
-export function parsePostbackEvents(
-  payload: WebhookPayload
-): WebhookPostbackEvent[] {
-  const events: WebhookPostbackEvent[] = [];
-
-  if (payload.object !== "instagram") return events;
-
-  for (const entry of payload.entry ?? []) {
-    for (const messaging of entry.messaging ?? []) {
-      const postbackPayload = messaging.postback?.payload;
-      const userId = messaging.sender?.id;
-      const accountId = entry.id ?? messaging.recipient?.id;
-
-      if (!postbackPayload || !userId || !accountId) continue;
-      // Ignore echoes of the account's own actions.
-      if (userId === accountId) continue;
-
-      events.push({
-        instagramAccountId: accountId,
-        userId,
-        payload: postbackPayload,
-        mid: messaging.postback?.mid,
-      });
+function* inboundMessaging(payload: WebhookPayload) {
+  for (const entry of instagramEntries(payload)) {
+    for (const item of entry.messaging ?? []) {
+      const instagramAccountId = entry.id ?? item.recipient?.id;
+      const senderId = item.sender?.id;
+      if (instagramAccountId && senderId && senderId !== instagramAccountId) {
+        yield { entry, item, instagramAccountId, senderId };
+      }
     }
   }
+}
 
-  return events;
+/** Map each item to at most one event, in payload order. */
+function collect<T, E>(items: Iterable<T>, toEvent: (item: T) => E | undefined): E[] {
+  const out: E[] = [];
+  for (const item of items) {
+    const event = toEvent(item);
+    if (event) out.push(event);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Parsers
+// ---------------------------------------------------------------------------
+
+const COMMENT_FIELDS: ReadonlySet<string> = new Set(["comments", "live_comments"]);
+
+/** Parse comments, including comments during a Live, on the account's media. */
+export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
+  return collect(feedChanges(payload, COMMENT_FIELDS), ({ entry, field, value }) => {
+    const instagramAccountId = entry.id;
+    const commentId = value?.id ?? value?.comment_id;
+    const mediaId = value?.media?.id ?? value?.media_id;
+    const commenter = value?.from;
+    if (!instagramAccountId || !commentId || !mediaId || !commenter?.id) return undefined;
+    // Never answer the account's own comments or replies: Meta refuses a
+    // private reply to yourself, so the job could only fail and retry.
+    if (commenter.id === instagramAccountId) return undefined;
+
+    // An ad's comments carry the ad's media id; keep the boosted post's id too.
+    const boostedFrom = value.media?.original_media_id;
+
+    return {
+      instagramAccountId,
+      commentId,
+      commentText: value.text ?? "",
+      commenterId: commenter.id,
+      commenterName: commenter.username,
+      mediaId,
+      originalMediaId: boostedFrom === mediaId ? undefined : boostedFrom,
+      ...(field === "live_comments" ? { live: true } : {}),
+    };
+  });
 }
 
 /**
- * Parse inbound Instagram DMs out of a webhook payload. These drive the
- * keyword-triggered autoreply: a user messages the account, and a campaign
- * with `dmTriggerEnabled` whose keywords match the text replies to them.
+ * Parse button-tap postbacks (from an opening DM's button): who tapped, by
+ * IGSID, and the payload we attached to the button.
+ */
+export function parsePostbackEvents(payload: WebhookPayload): WebhookPostbackEvent[] {
+  return collect(inboundMessaging(payload), ({ item, instagramAccountId, senderId }) =>
+    item.postback?.payload
+      ? { instagramAccountId, userId: senderId, payload: item.postback.payload, mid: item.postback.mid }
+      : undefined
+  );
+}
+
+/**
+ * Classify a message. When several markers are present the order decides: a
+ * story mention, then an ad, then an ig.me ref link, then a story reply.
+ */
+function messageKind(message: InboundMessage, isMention: boolean): MessageKind {
+  if (isMention) return "story_mention";
+  if (message.referral?.source === "ADS") return "ad";
+  if (message.referral?.ref) return "referral";
+  if (message.reply_to?.story) return "story_reply";
+  return "dm";
+}
+
+/**
+ * Parse inbound DMs. They drive the keyword autoreply: someone messages the
+ * account, and a campaign with `dmTriggerEnabled` whose keywords match replies.
  *
- * Echoes (messages the account itself sent, including our own autoreplies),
- * deletions, and attachment-only messages with no text are dropped here so
- * the worker never sees them — an echo would otherwise let an autoreply
- * containing its own keyword trigger itself.
+ * Dropped here so the worker never sees them: the account's own messages
+ * (echoes, our autoreplies among them; one containing its own keyword would
+ * otherwise trigger itself), deleted and unsupported messages, and messages
+ * with no text unless they are a story mention or carry a referral.
  */
-export function parseMessageEvents(
-  payload: WebhookPayload
-): WebhookMessageEvent[] {
-  const events: WebhookMessageEvent[] = [];
+export function parseMessageEvents(payload: WebhookPayload): WebhookMessageEvent[] {
+  return collect(
+    inboundMessaging(payload),
+    ({ entry, item, instagramAccountId, senderId }): WebhookMessageEvent | undefined => {
+      const { message } = item;
 
-  if (payload.object !== "instagram") return events;
-
-  for (const entry of payload.entry ?? []) {
-    for (const messaging of entry.messaging ?? []) {
-      const message = messaging.message;
-      const senderOf = messaging.sender?.id;
-      const accountOf = entry.id ?? messaging.recipient?.id;
-      // An ig.me/m/<username>?ref=... link opened a conversation that already existed.
-      if (!message && messaging.referral?.ref && senderOf && accountOf && senderOf !== accountOf) {
-        events.push({
-          instagramAccountId: accountOf,
-          messageId: `ref_${senderOf}_${messaging.timestamp ?? entry.time}`,
-          messageText: "",
-          senderId: senderOf,
-          kind: "referral",
-          ref: messaging.referral.ref,
-        });
-        continue;
-      }
-      if (!message) continue;
-      if (message.is_echo || message.is_deleted || message.is_unsupported) {
-        continue;
+      if (!message) {
+        // Only a referral: an ig.me/m/<username>?ref=... link reopened a thread.
+        // It has no message id, so build a stable one from who and when.
+        const ref = item.referral?.ref;
+        if (!ref) return undefined;
+        const at = item.timestamp ?? entry.time;
+        return { instagramAccountId, messageId: `ref_${senderId}_${at}`, messageText: "", senderId, kind: "referral", ref };
       }
 
-      const text = message.text?.trim() ?? "";
-      const messageId = message.mid;
-      const senderId = messaging.sender?.id;
-      const accountId = entry.id ?? messaging.recipient?.id;
-      // Someone mentioned the account in their story: Meta delivers it as a DM
-      // with a story_mention attachment and, usually, no text.
-      const isMention = (message.attachments ?? []).some(
-        (a) => a.type === "story_mention"
-      );
-      const referral = message.referral;
-      const kind: MessageKind = isMention
-        ? "story_mention"
-        : referral?.source === "ADS"
-          ? "ad"
-          : referral?.ref
-            ? "referral"
-            : message.reply_to?.story
-              ? "story_reply"
-              : "dm";
+      if (IGNORED_MESSAGE_FLAGS.some((flag) => message[flag])) return undefined;
 
-      if ((!text && !isMention && !referral) || !messageId || !senderId || !accountId) continue;
-      // Ignore anything the connected account sent to itself.
-      if (senderId === accountId) continue;
+      const messageText = message.text?.trim() ?? "";
+      // Being mentioned in someone's story arrives as a DM with a story_mention
+      // attachment and, usually, no text.
+      const isMention = message.attachments?.some((a) => a.type === "story_mention") ?? false;
+      const { mid, referral, quick_reply } = message;
+      if (!mid || (!messageText && !isMention && !referral)) return undefined;
 
-      events.push({
-        instagramAccountId: accountId,
-        messageId,
-        messageText: text,
+      return {
+        instagramAccountId,
+        messageId: mid,
+        messageText,
         senderId,
-        kind,
-        ...(message.quick_reply?.payload
-          ? { quickReplyPayload: message.quick_reply.payload }
-          : {}),
+        kind: messageKind(message, isMention),
+        ...(quick_reply?.payload ? { quickReplyPayload: quick_reply.payload } : {}),
         ...(referral?.ref ? { ref: referral.ref } : {}),
         ...(referral?.ad_id ? { adId: referral.ad_id } : {}),
-      });
+      };
     }
-  }
-
-  return events;
+  );
 }
 
 /**
- * Parse Instagram DM read receipts. When a user reads an opening DM but does
- * not tap its button, the webhook route uses this to schedule the reveal after
- * a short grace period.
+ * Parse DM read receipts. When someone reads an opening DM without tapping its
+ * button, the route schedules the reveal after a grace period.
  */
 export function parseReadEvents(payload: WebhookPayload): WebhookReadEvent[] {
-  const events: WebhookReadEvent[] = [];
-
-  if (payload.object !== "instagram") return events;
-
-  for (const entry of payload.entry ?? []) {
-    for (const messaging of entry.messaging ?? []) {
-      if (!messaging.read) continue;
-
-      const userId = messaging.sender?.id;
-      const accountId = entry.id ?? messaging.recipient?.id;
-
-      if (!userId || !accountId) continue;
-      if (userId === accountId) continue;
-
-      events.push({
-        instagramAccountId: accountId,
-        userId,
-        watermark: messaging.read.watermark,
-      });
-    }
-  }
-
-  return events;
+  return collect(inboundMessaging(payload), ({ item, instagramAccountId, senderId }) =>
+    item.read ? { instagramAccountId, userId: senderId, watermark: item.read.watermark } : undefined
+  );
 }

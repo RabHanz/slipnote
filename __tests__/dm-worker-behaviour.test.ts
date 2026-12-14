@@ -1421,6 +1421,45 @@ describe("follow-up", () => {
     expect(m.meta.sendAttachment).not.toHaveBeenCalled();
     expect(m.queueAdd).not.toHaveBeenCalled();
   });
+
+  describe("send hours", () => {
+    const NOW = new Date("2026-12-10T03:00:00Z");
+    const daytime = { sendHoursStart: 9, sendHoursEnd: 21, sendHoursTz: "UTC" };
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("outside the hours, waits for them: queued again with a delay and its own id, nothing sent", async () => {
+      m.prisma.automation.findFirst.mockResolvedValue(seq(daytime));
+      m.contacts.getLastInbound.mockResolvedValue(new Date(NOW.getTime() - 3600_000));
+      const job = followUpJob();
+      await run(job);
+      expect(m.meta.sendDirectMessage).not.toHaveBeenCalled();
+      expect(m.queueAdd).toHaveBeenCalledWith("process-followup", job.data, {
+        delay: 6 * 3600_000,
+        jobId: `followup_c1_u1_0_hours_${NOW.getTime()}`,
+      });
+    });
+
+    it("drops it when the hours open only after the 24-hour window has closed", async () => {
+      m.prisma.automation.findFirst.mockResolvedValue(seq(daytime));
+      m.contacts.getLastInbound.mockResolvedValue(new Date(NOW.getTime() - 20 * 3600_000));
+      await run(followUpJob({ sentAfter: undefined }));
+      expect(m.meta.sendDirectMessage).not.toHaveBeenCalled();
+      expect(m.queueAdd).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("[DM Worker] Follow-up skipped: the send hours open after the 24-hour window closes");
+    });
+
+    it("inside the hours, sends as usual", async () => {
+      vi.setSystemTime(new Date("2026-12-10T10:00:00Z"));
+      m.prisma.automation.findFirst.mockResolvedValue(seq(daytime));
+      m.contacts.getLastInbound.mockResolvedValue(new Date("2026-12-10T09:00:00Z"));
+      await run(followUpJob({ sentAfter: undefined }));
+      expect(m.meta.sendDirectMessage).toHaveBeenCalledWith("plain_enc", "ig_1", "u1", "Did it help, sam?");
+    });
+  });
 });
 
 // ─── Inbound messages ────────────────────────────────────────────────────────

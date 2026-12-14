@@ -9,7 +9,13 @@ import AttachmentPicker from "@/components/attachment-picker";
 import type { CampaignExtras } from "@/components/campaign-extras";
 import { followUpTimingHint } from "@/lib/campaigns/display";
 import { DEFAULT_FOLLOW_PROMPT } from "@/lib/campaigns/types";
-import { MAX_FOLLOW_UP_DELAY_MINUTES, clampFollowUpDelay, withLinkToken } from "@/lib/campaigns/form";
+import {
+  MAX_FOLLOW_UP_DELAY_MINUTES,
+  clampFollowUpDelay,
+  clampHour,
+  defaultSendHours,
+  withLinkToken,
+} from "@/lib/campaigns/form";
 import { ADD_BUTTON_CLASS, HINT_CLASS, INPUT_CLASS, OptionCard, TEXTAREA_CLASS, type SectionProps } from "./fields";
 
 interface ExtrasProps {
@@ -214,6 +220,64 @@ function FollowUpCard({ form, update, extras, setExtras }: SectionProps & Extras
         {followUpTimingHint(form.followUpDelayMinutes)}
         {" {username}"} personalizes it. Max 24 hours, to stay inside Instagram&apos;s messaging window.
       </p>
+      <SendHoursField form={form} update={update} />
     </OptionCard>
+  );
+}
+
+const HOUR_INPUT_CLASS = "w-16 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground";
+
+/** "only between 9 and 21 (Europe/London)": a follow-up due outside these hours waits for them. */
+function SendHoursField({ form, update }: SectionProps) {
+  const hours = form.sendHours;
+  const set = (change: Partial<NonNullable<typeof hours>>) => hours && update({ sendHours: { ...hours, ...change } });
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+        <label className="flex items-center gap-2 text-xs text-muted">
+          <input
+            type="checkbox"
+            checked={hours !== null}
+            onChange={(e) => update({ sendHours: e.target.checked ? defaultSendHours() : null })}
+          />
+          only between
+        </label>
+        {hours && (
+          <>
+            <input
+              type="number"
+              min={0}
+              max={23}
+              aria-label="From hour"
+              value={hours.start}
+              onChange={(e) => set({ start: clampHour(e.target.value, 0, 23) })}
+              className={HOUR_INPUT_CLASS}
+            />
+            <span className="text-xs text-muted">and</span>
+            <input
+              type="number"
+              min={1}
+              max={24}
+              aria-label="To hour"
+              value={hours.end}
+              onChange={(e) => set({ end: clampHour(e.target.value, 1, 24) })}
+              className={HOUR_INPUT_CLASS}
+            />
+            <input
+              aria-label="Time zone"
+              value={hours.tz}
+              onChange={(e) => set({ tz: e.target.value })}
+              className="w-40 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground"
+            />
+          </>
+        )}
+      </div>
+      {hours && (
+        <p className={HINT_CLASS}>
+          A follow-up due at night waits for {hours.start}:00 ({hours.tz}). If that is after their 24-hour window
+          closes, it is not sent.
+        </p>
+      )}
+    </>
   );
 }

@@ -17,6 +17,17 @@ export interface VariantStats {
   /** 0 is the main DM, 1.. the alternative versions in order. */
   variant: number;
   sent: number;
+  /** Different people who got this version, and how many of them then clicked. */
+  people?: number;
+  clicked?: number;
+}
+
+export interface AbWinner {
+  variant: number;
+  /** Share of people who clicked, 0..1. */
+  rate: number;
+  runnerUpRate: number;
+  lift: number;
 }
 
 export interface CampaignAnalytics {
@@ -27,6 +38,7 @@ export interface CampaignAnalytics {
   /** Click-through rate, already a percentage. */
   ctr: number;
   variants?: VariantStats[];
+  abWinner?: AbWinner | null;
 }
 
 export interface CampaignWithStats extends SavedCampaign {
@@ -99,6 +111,21 @@ export interface VariantRow extends VariantStats {
 export function abVariantRows(a: CampaignAnalytics): VariantRow[] | null {
   if (!a.variants || a.variants.length < 2) return null;
   return a.variants.map((v) => ({ ...v, label: variantLabel(v.variant) }));
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** The share of a version's people who clicked ("40%"), or null before it reached anyone. */
+export function variantClicks(v: VariantStats): { share: string; people: number } | null {
+  return v.people ? { share: percent((v.clicked ?? 0) / v.people), people: v.people } : null;
+}
+
+/** The A/B verdict under the versions: the winner, or why there is none yet. */
+export function abVerdict(a: CampaignAnalytics): string {
+  const w = a.abWinner;
+  // 30 is MIN_PEOPLE in lib/spine/ab.ts, which this client-side file cannot import (it reads the database).
+  if (!w) return "No winner yet: each version needs at least 30 people and a gap bigger than chance.";
+  return `${variantLabel(w.variant)} wins: ${percent(w.rate)} clicked against ${percent(w.runnerUpRate)}, a gap too big to be luck. Keep it and drop the others.`;
 }
 
 /**

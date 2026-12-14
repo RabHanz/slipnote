@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { db, totalsBy, slugs } = vi.hoisted(() => {
+const { db, totalsBy, variantResults, slugs } = vi.hoisted(() => {
   const fn = () => vi.fn();
   return {
     db: {
@@ -19,12 +19,14 @@ const { db, totalsBy, slugs } = vi.hoisted(() => {
       trackedLink: { findFirst: fn(), findMany: fn(), create: fn(), update: fn(), delete: fn() },
     },
     totalsBy: vi.fn(),
+    variantResults: vi.fn(),
     slugs: { link: 0, report: 0 },
   };
 });
 
 vi.mock("@/lib/db/client", () => ({ prisma: db }));
 vi.mock("@/lib/spine/read", () => ({ totalsBy }));
+vi.mock("@/lib/spine/ab", async (orig) => ({ ...(await orig<typeof import("@/lib/spine/ab")>()), variantResults }));
 vi.mock("@/lib/auth", () => ({ getCurrentUserId: vi.fn() }));
 vi.mock("@/lib/workspace", () => ({ ensureWorkspaceForUser: vi.fn() }));
 vi.mock("@/lib/tracking/server", () => ({ generateTrackedLinkSlug: () => `link${++slugs.link}` }));
@@ -53,6 +55,7 @@ const base = { name: "Guide", dmMessage: "Here it is", matchAnyPost: true, match
 function resetAll() {
   for (const model of Object.values(db)) for (const f of Object.values(model)) f.mockReset();
   totalsBy.mockReset();
+  variantResults.mockReset().mockResolvedValue(new Map());
   slugs.link = 0;
   slugs.report = 0;
 }
@@ -291,6 +294,17 @@ describe("GET (list)", () => {
         { automationId: "b", variant: 1, _count: { _all: 1 } },
       ]
     );
+    variantResults.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          [
+            { variant: 0, people: 200, clicked: 40 },
+            { variant: 2, people: 200, clicked: 80 },
+          ],
+        ],
+      ])
+    );
     const res = await GET(owner, {});
     const [a, b] = (res.body as { data: Array<Record<string, unknown>> }).data;
     expect(a.trackedLinks).toEqual([
@@ -310,9 +324,10 @@ describe("GET (list)", () => {
       runs: 15,
       ctr: 40,
       variants: [
-        { variant: 0, sent: 6 },
-        { variant: 2, sent: 4 },
+        { variant: 0, sent: 6, people: 200, clicked: 40 },
+        { variant: 2, sent: 4, people: 200, clicked: 80 },
       ],
+      abWinner: { variant: 2, rate: 0.4, runnerUpRate: 0.2, lift: 1 },
     });
     expect(b.analytics).toEqual({
       sent: 0,
@@ -322,9 +337,25 @@ describe("GET (list)", () => {
       topKeywords: [{ keyword: "z", count: 7 }],
       runs: 0,
       ctr: 0,
-      variants: [{ variant: 1, sent: 1 }],
+      variants: [{ variant: 1, sent: 1, people: 0, clicked: 0 }],
+      abWinner: null,
     });
     expect(Object.keys(a)).toEqual(["id", "name", "keywords", "reportShareSlug", "trackedLinks", "reportUrl", "analytics"]);
+  });
+});
+
+describe("GET (list) A/B verdict", () => {
+  beforeEach(resetAll);
+
+  it("still lists every campaign when the A/B read fails", async () => {
+    db.automation.findMany.mockResolvedValue([{ id: "a", name: "A", keywords: [], reportShareSlug: "slug_a", trackedLinks: [] }]);
+    db.dmLog.groupBy.mockResolvedValue([]);
+    totalsBy.mockResolvedValue(new Map());
+    variantResults.mockRejectedValue(new Error("db down"));
+    const res = await GET(owner, {});
+    const [a] = (res.body as { data: Array<{ analytics: { abWinner: unknown; variants: unknown[] } }> }).data;
+    expect(a.analytics.abWinner).toBeNull();
+    expect(a.analytics.variants).toEqual([]);
   });
 });
 

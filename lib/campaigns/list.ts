@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/db/client";
 import { totalsBy } from "@/lib/spine/read";
+import { callWinner, variantResults, type VariantResult, type Winner } from "@/lib/spine/ab";
 import { calculateCtr, normalizeTopKeywords } from "@/lib/tracking/analytics";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { buildReportUrl, generateReportShareSlug } from "@/lib/reports/share";
@@ -22,8 +23,13 @@ type CampaignStats = {
   /** Comments and messages a keyword answered. A button tap is not a run. */
   runs: number;
   ctr: number;
-  /** A/B: how many got each version of the DM (0 = the main one), by version. */
-  variants: { variant: number; sent: number }[];
+  /**
+   * A/B: per version of the DM (0 = the main one), how many were sent, and how
+   * many different people got it and then clicked.
+   */
+  variants: { variant: number; sent: number; people: number; clicked: number }[];
+  /** The version that beats the runner-up by more than chance, if any. */
+  abWinner: Winner;
 };
 
 function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
@@ -65,7 +71,7 @@ export async function listCampaigns(workspaceId: string, instagramAccountId?: st
   );
 
   // Sent, skipped, failed, clicks and runs come from the spine: the same numbers Today and the Funnel show.
-  const [spineTotals, keywordRows, variantRows] = await Promise.all([
+  const [spineTotals, keywordRows, variantRows, abResults] = await Promise.all([
     totalsBy("automationId", { workspaceId }),
     prisma.dmLog.groupBy({
       by: ["automationId", "matchedKeyword"],
@@ -77,6 +83,8 @@ export async function listCampaigns(workspaceId: string, instagramAccountId?: st
       where: { workspaceId, status: "SENT", variant: { not: null } },
       _count: { _all: true },
     }),
+    // The A/B verdict is extra: the list must still load when it fails.
+    variantResults(workspaceId).catch(() => new Map<string, VariantResult[]>()),
   ]);
   const keywordsByCampaign = groupBy(keywordRows, (row) => row.automationId);
   const variantsByCampaign = groupBy(variantRows, (row) => row.automationId);
@@ -85,6 +93,7 @@ export async function listCampaigns(workspaceId: string, instagramAccountId?: st
     const totals = spineTotals.get(id);
     const sent = totals?.sent ?? 0;
     const clicks = totals?.clicks ?? 0;
+    const results = abResults.get(id) ?? [];
     return {
       sent,
       skipped: totals?.skipped ?? 0,
@@ -97,8 +106,17 @@ export async function listCampaigns(workspaceId: string, instagramAccountId?: st
       runs: totals?.matched ?? 0,
       ctr: calculateCtr(clicks, sent),
       variants: (variantsByCampaign.get(id) ?? [])
-        .map((row) => ({ variant: row.variant as number, sent: row._count._all }))
+        .map((row) => {
+          const reached = results.find((r) => r.variant === row.variant);
+          return {
+            variant: row.variant as number,
+            sent: row._count._all,
+            people: reached?.people ?? 0,
+            clicked: reached?.clicked ?? 0,
+          };
+        })
         .sort((a, b) => a.variant - b.variant),
+      abWinner: callWinner(results),
     };
   }
 

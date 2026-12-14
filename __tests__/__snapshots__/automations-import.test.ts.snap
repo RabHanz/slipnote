@@ -1,0 +1,72 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`automations.import > creates each new post's campaign and skips posts that already have one 1`] = `
+[
+  {
+    "data": {
+      "dmMessage": "here {link}",
+      "goal": "Sell",
+      "instagramAccountId": "acc1",
+      "isActive": false,
+      "keywords": [
+        "LINK",
+        "SHOP",
+      ],
+      "name": "Launch",
+      "postId": "p1",
+      "postUrl": "https://ig.test/p/1",
+      "publicReplyEnabled": true,
+      "publicReplyMessage": "check DMs",
+      "reportShareSlug": "share1",
+      "trackedLinks": {
+        "create": {
+          "destinationUrl": "HTTPS://shop.test/x",
+          "label": "Primary campaign link",
+          "slug": "link1",
+          "workspaceId": "ws1",
+        },
+      },
+      "wholeWordMatch": false,
+      "workspaceId": "ws1",
+    },
+  },
+  {
+    "data": {
+      "dmMessage": "y",
+      "goal": null,
+      "instagramAccountId": "acc1",
+      "isActive": true,
+      "keywords": [
+        "GUIDE",
+      ],
+      "name": "Imported: GUIDE",
+      "postId": "p2",
+      "postUrl": null,
+      "publicReplyEnabled": false,
+      "publicReplyMessage": null,
+      "reportShareSlug": "share2",
+      "wholeWordMatch": true,
+      "workspaceId": "ws1",
+    },
+  },
+  {
+    "data": {
+      "dmMessage": "w",
+      "goal": null,
+      "instagramAccountId": "acc1",
+      "isActive": true,
+      "keywords": [
+        "N",
+      ],
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "postId": "p3",
+      "postUrl": null,
+      "publicReplyEnabled": false,
+      "publicReplyMessage": null,
+      "reportShareSlug": "share3",
+      "wholeWordMatch": true,
+      "workspaceId": "ws1",
+    },
+  },
+]
+`;

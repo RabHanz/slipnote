@@ -26,3 +26,9 @@ describe("parseCsv pins", () => {
     expect(Object.fromEntries(Object.entries(CASES).map(([name, text]) => [name, parseCsv(text)]))).toMatchSnapshot();
   });
 });
+
+describe("fix in the rewrite", () => {
+  it("finds the header after blank lines at the top", () => {
+    expect(parseCsv("\n  \r\nkeywords,dm_message\nx,y")).toEqual([{ keywords: "x", dm_message: "y" }]);
+  });
+});

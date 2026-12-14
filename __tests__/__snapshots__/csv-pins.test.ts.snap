@@ -4,10 +4,8 @@ exports[`parseCsv pins > parses each case the same way 1`] = `
 {
   "blank first line": [
     {
-      "": "a",
-    },
-    {
-      "": "1",
+      "a": "1",
+      "b": "2",
     },
   ],
   "bom": [

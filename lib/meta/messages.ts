@@ -39,12 +39,12 @@ type Recipient = { comment_id: string } | { id: string };
 const toComment = (commentId: string): Recipient => ({ comment_id: commentId });
 const toPerson = (userId: string): Recipient => ({ id: userId });
 
-function postToMessages<T = SentMessage>(accessToken: string, instagramAccountId: string, body: object): Promise<T> {
-  return graphRequest<T>(graphUrl(`${instagramAccountId}/messages`), { method: "POST", bearer: accessToken, body });
+function postToMessages<T = SentMessage>(accessToken: string, accountId: string, body: object): Promise<T> {
+  return graphRequest<T>(graphUrl(`${accountId}/messages`), { method: "POST", bearer: accessToken, body });
 }
 
-function send(accessToken: string, instagramAccountId: string, recipient: Recipient, message: object) {
-  return postToMessages(accessToken, instagramAccountId, { recipient, message });
+function send(accessToken: string, accountId: string, recipient: Recipient, message: object) {
+  return postToMessages(accessToken, accountId, { recipient, message });
 }
 
 const fitTitle = (title: string) => title.slice(0, BUTTON_TITLE_MAX);
@@ -74,8 +74,8 @@ function toTemplateButtons(buttons: LinkButton[]) {
 }
 
 /** Plain text, privately, to the person who wrote a comment. */
-export function sendPrivateReply(accessToken: string, instagramAccountId: string, commentId: string, message: string) {
-  return send(accessToken, instagramAccountId, toComment(commentId), { text: message });
+export function sendPrivateReply(accessToken: string, accountId: string, commentId: string, message: string) {
+  return send(accessToken, accountId, toComment(commentId), { text: message });
 }
 
 /**
@@ -85,55 +85,43 @@ export function sendPrivateReply(accessToken: string, instagramAccountId: string
  */
 export function sendPrivateReplyWithButton(
   accessToken: string,
-  instagramAccountId: string,
+  accountId: string,
   commentId: string,
   text: string,
-  buttonTitle: string,
+  buttonLabel: string,
   payload: string
 ) {
-  return send(accessToken, instagramAccountId, toComment(commentId), buttonTemplate(text, [postbackButton(buttonTitle, payload)]));
+  return send(accessToken, accountId, toComment(commentId), buttonTemplate(text, [postbackButton(buttonLabel, payload)]));
 }
 
 /**
  * A private reply with up to three link or postback buttons: for campaigns
  * with no opening message, the full message goes straight to the comment.
  */
-export function sendPrivateReplyWithLinkButton(
-  accessToken: string,
-  instagramAccountId: string,
-  commentId: string,
-  text: string,
-  buttons: LinkButton[]
-) {
-  return send(accessToken, instagramAccountId, toComment(commentId), buttonTemplate(text, toTemplateButtons(buttons)));
+export function sendPrivateReplyWithLinkButton(accessToken: string, accountId: string, commentId: string, text: string, buttons: LinkButton[]) {
+  return send(accessToken, accountId, toComment(commentId), buttonTemplate(text, toTemplateButtons(buttons)));
 }
 
 /** Plain text in an open chat. */
-export function sendDirectMessage(accessToken: string, instagramAccountId: string, userId: string, message: string) {
-  return send(accessToken, instagramAccountId, toPerson(userId), { text: message });
+export function sendDirectMessage(accessToken: string, accountId: string, userId: string, message: string) {
+  return send(accessToken, accountId, toPerson(userId), { text: message });
 }
 
 /** A chat message with one postback button, e.g. asking again while we wait for a follow. */
 export function sendDirectMessageWithButton(
   accessToken: string,
-  instagramAccountId: string,
+  accountId: string,
   userId: string,
   text: string,
-  buttonTitle: string,
+  buttonLabel: string,
   payload: string
 ) {
-  return send(accessToken, instagramAccountId, toPerson(userId), buttonTemplate(text, [postbackButton(buttonTitle, payload)]));
+  return send(accessToken, accountId, toPerson(userId), buttonTemplate(text, [postbackButton(buttonLabel, payload)]));
 }
 
 /** A chat message with up to three buttons: links read cleaner as buttons than as raw URLs. */
-export function sendDirectMessageWithLinkButton(
-  accessToken: string,
-  instagramAccountId: string,
-  userId: string,
-  text: string,
-  buttons: LinkButton[]
-) {
-  return send(accessToken, instagramAccountId, toPerson(userId), buttonTemplate(text, toTemplateButtons(buttons)));
+export function sendDirectMessageWithLinkButton(accessToken: string, accountId: string, userId: string, text: string, buttons: LinkButton[]) {
+  return send(accessToken, accountId, toPerson(userId), buttonTemplate(text, toTemplateButtons(buttons)));
 }
 
 /** A public reply under a comment, on the post itself. */
@@ -147,11 +135,11 @@ export function sendCommentReply(accessToken: string, commentId: string, message
  */
 export function sendAttachment(
   accessToken: string,
-  instagramAccountId: string,
+  accountId: string,
   userId: string,
   attachment: { type: "image" | "video" | "audio" | "file"; url: string }
 ) {
-  return send(accessToken, instagramAccountId, toPerson(userId), {
+  return send(accessToken, accountId, toPerson(userId), {
     attachment: { type: attachment.type, payload: { url: attachment.url } },
   });
 }
@@ -159,12 +147,12 @@ export function sendAttachment(
 /** Text with up to 13 quick-reply chips. A tap comes back as a message carrying the chip's payload. */
 export function sendQuickReplies(
   accessToken: string,
-  instagramAccountId: string,
+  accountId: string,
   userId: string,
   text: string,
   options: { title: string; payload: string }[]
 ) {
-  return send(accessToken, instagramAccountId, toPerson(userId), {
+  return send(accessToken, accountId, toPerson(userId), {
     text: text.slice(0, QUICK_REPLY_TEXT_MAX),
     quick_replies: options
       .slice(0, QUICK_REPLIES_MAX)
@@ -173,7 +161,7 @@ export function sendQuickReplies(
 }
 
 /** One card, or a swipeable gallery of up to 10 (Meta's generic template). A card with a URL opens it on tap. */
-export function sendCards(accessToken: string, instagramAccountId: string, userId: string, cards: Card[]) {
+export function sendCards(accessToken: string, accountId: string, userId: string, cards: Card[]) {
   const elements = cards.slice(0, CARDS_MAX).map((card) => ({
     title: card.title.slice(0, CARD_TEXT_MAX),
     ...(card.subtitle ? { subtitle: card.subtitle.slice(0, CARD_TEXT_MAX) } : {}),
@@ -185,14 +173,14 @@ export function sendCards(accessToken: string, instagramAccountId: string, userI
         }
       : {}),
   }));
-  return send(accessToken, instagramAccountId, toPerson(userId), {
+  return send(accessToken, accountId, toPerson(userId), {
     attachment: { type: "template", payload: { template_type: "generic", elements } },
   });
 }
 
 /** "typing…" in their chat before a message, the way a person would. */
-export function sendTypingOn(accessToken: string, instagramAccountId: string, userId: string) {
-  return postToMessages<{ recipient_id: string }>(accessToken, instagramAccountId, {
+export function sendTypingOn(accessToken: string, accountId: string, userId: string) {
+  return postToMessages<{ recipient_id: string }>(accessToken, accountId, {
     recipient: toPerson(userId),
     sender_action: "typing_on",
   });

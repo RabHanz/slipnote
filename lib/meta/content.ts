@@ -55,19 +55,19 @@ export interface InstagramConversation {
 }
 
 /** One day of net follower change, as account insights report it. */
-export interface FollowerCountPoint {
-  /** ISO date (YYYY-MM-DD) the change is attributed to. */
+export type FollowerCountPoint = {
+  /** The day, as YYYY-MM-DD. */
   date: string;
   /** Net followers gained that day; negative when more left than came. */
   delta: number;
-}
+};
 
 const MEDIA_FIELDS =
   "id,caption,media_type,media_product_type,media_url,thumbnail_url,timestamp,permalink,like_count,comments_count";
 /** Instagram's largest media page. */
 const MEDIA_PAGE_MAX = 100;
 /** Instagram keeps about 30 days of account insights and refuses wider windows. */
-const FOLLOWER_INSIGHT_MAX_DAYS = 30;
+const FOLLOWER_WINDOW_MAX_DAYS = 30;
 const DAY_SECONDS = 86_400;
 
 // --- Posts ---------------------------------------------------------------
@@ -114,11 +114,7 @@ export async function getMediaInfo(
  * are valid depends on the post type (`views` is refused for some images), so
  * pass only those that apply. A metric Meta lists without a value reads as 0.
  */
-export async function getMediaInsights(
-  accessToken: string,
-  mediaId: string,
-  metrics: string[]
-): Promise<InstagramMediaInsights> {
+export async function getMediaInsights(accessToken: string, mediaId: string, metrics: string[]) {
   const url = graphUrl(`${mediaId}/insights`, { metric: metrics.join(","), access_token: accessToken });
   const { data } = await graphRequest<{ data: Array<{ name: string; values?: Array<{ value: number }> }> }>(url);
   const insights: InstagramMediaInsights = {};
@@ -145,12 +141,7 @@ export async function getMediaComments(accessToken: string, mediaId: string): Pr
  * Comments caught by Instagram's Hidden Words or spam filter may never come
  * back from the API; turning that filter off on the account widens results.
  */
-export async function getRecentMediaComments(
-  accessToken: string,
-  mediaId: string,
-  sinceMs: number,
-  max = 800
-): Promise<InstagramComment[]> {
+export async function getRecentMediaComments(accessToken: string, mediaId: string, sinceMs: number, max = 800) {
   const first = graphUrl(`${mediaId}/comments`, {
     fields: "id,text,timestamp,from,replies{from}",
     order: "reverse_chronological",
@@ -203,17 +194,16 @@ export async function getConversationMessages(accessToken: string, conversationI
  */
 export async function getFollowerCountSeries(
   accessToken: string,
-  instagramAccountId: string,
-  days: number = FOLLOWER_INSIGHT_MAX_DAYS
+  accountId: string,
+  days = FOLLOWER_WINDOW_MAX_DAYS
 ): Promise<FollowerCountPoint[] | null> {
-  const span = Math.min(Math.max(days, 1), FOLLOWER_INSIGHT_MAX_DAYS);
-  const until = Math.floor(Date.now() / 1000);
-  const since = until - (span - 1) * DAY_SECONDS;
-  const url = graphUrl(`${instagramAccountId}/insights`, {
+  const windowDays = Math.max(1, Math.min(days, FOLLOWER_WINDOW_MAX_DAYS));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const url = graphUrl(`${accountId}/insights`, {
     metric: "follower_count",
     period: "day",
-    since: String(since),
-    until: String(until),
+    since: String(nowSec - (windowDays - 1) * DAY_SECONDS),
+    until: String(nowSec),
     access_token: accessToken,
   });
 

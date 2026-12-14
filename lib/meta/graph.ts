@@ -12,42 +12,44 @@ import { getMetaGraphApiVersion, isUnifiedLogin } from "@/lib/env";
  * `instanceof` instead of remembering numbers.
  */
 export class MetaApiError extends Error {
-  constructor(
-    public code: number,
-    public subcode: number | undefined,
-    public fbTraceId: string | undefined,
-    message: string
-  ) {
+  override name = "MetaApiError";
+  readonly code: number;
+  readonly subcode: number | undefined;
+  readonly fbTraceId: string | undefined;
+
+  constructor(code: number, subcode: number | undefined, fbTraceId: string | undefined, message: string) {
     super(message);
-    this.name = "MetaApiError";
+    this.code = code;
+    this.subcode = subcode;
+    this.fbTraceId = fbTraceId;
   }
 }
 
 /** The token is expired or revoked: the owner must reconnect. */
 export class TokenExpiredError extends MetaApiError {
-  constructor(message: string, fbTraceId?: string) {
-    super(190, undefined, fbTraceId, message);
-    this.name = "TokenExpiredError";
+  override name = "TokenExpiredError";
+  constructor(message: string, traceId?: string) {
+    super(190, undefined, traceId, message);
   }
 }
 
 /** Meta is throttling this app or account: retry later, don't hammer. */
 export class RateLimitError extends MetaApiError {
-  constructor(message: string, fbTraceId?: string) {
-    super(368, undefined, fbTraceId, message);
-    this.name = "RateLimitError";
+  override name = "RateLimitError";
+  constructor(message: string, traceId?: string) {
+    super(368, undefined, traceId, message);
   }
 }
 
 /** A permission or scope is missing, or the object is off limits. */
 export class PermissionError extends MetaApiError {
-  constructor(message: string, fbTraceId?: string) {
-    super(100, undefined, fbTraceId, message);
-    this.name = "PermissionError";
+  override name = "PermissionError";
+  constructor(message: string, traceId?: string) {
+    super(100, undefined, traceId, message);
   }
 }
 
-const TYPED_ERRORS: Record<number, new (message: string, fbTraceId?: string) => MetaApiError> = {
+const TYPED_ERRORS: Record<number, new (message: string, traceId?: string) => MetaApiError> = {
   190: TokenExpiredError,
   4: RateLimitError,
   17: RateLimitError,
@@ -127,9 +129,10 @@ export async function graphRequest<T>(url: URL | string, request: GraphRequest =
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json();
-  if (response.ok && !(data as GraphErrorEnvelope).error) return data as T;
-  throw toMetaError(response, (data as GraphErrorEnvelope).error);
+  const payload: unknown = await response.json();
+  const { error } = payload as GraphErrorEnvelope;
+  if (response.ok && !error) return payload as T;
+  throw toMetaError(response, error);
 }
 
 function toMetaError(response: Response, error: GraphErrorEnvelope["error"]): MetaApiError {
@@ -157,10 +160,7 @@ function requestPath(response: Response): string {
   }
 }
 
-interface GraphPage<T> {
-  data?: T[];
-  paging?: { next?: string };
-}
+type GraphPage<T> = { data?: T[]; paging?: { next?: string } };
 
 /**
  * Follow `paging.next` from `first` until `max` items are in hand, Meta has no
@@ -176,9 +176,9 @@ export async function collectPages<T>(
   let next: string | undefined = first.toString();
   while (next && items.length < max) {
     const page: GraphPage<T> = await graphRequest<GraphPage<T>>(next);
-    const data = page.data ?? [];
-    items.push(...data);
-    if (isLastWanted(data)) break;
+    const pageItems = page.data ?? [];
+    items.push(...pageItems);
+    if (isLastWanted(pageItems)) break;
     next = page.paging?.next;
   }
   return items;

@@ -81,16 +81,13 @@ export async function getAssignedInstagramAccounts(accessToken: string): Promise
 }
 
 /** Meta's view of a token: its app, scopes and expiry. */
-export async function debugToken(inputToken: string, accessToken: string) {
-  return graphRequest(graphUrl("debug_token", { input_token: inputToken, access_token: accessToken }, "facebook"));
+export function debugToken(inputToken: string, appToken: string): Promise<unknown> {
+  return graphRequest(graphUrl("debug_token", { input_token: inputToken, access_token: appToken }, "facebook"));
 }
 
 // --- Tokens --------------------------------------------------------------
 
-interface TokenGrant {
-  access_token: string;
-  expires_in?: number;
-}
+type TokenGrant = { access_token: string; expires_in?: number };
 
 async function grantToken(path: string, query: Record<string, string>) {
   const grant = await graphRequest<TokenGrant>(graphUrl(path, query));
@@ -113,23 +110,23 @@ export function refreshLongLivedToken(longLivedToken: string): Promise<{ accessT
 
 // --- Webhooks ------------------------------------------------------------
 
-function subscribedApps(instagramAccountId: string, query: Record<string, string> = {}) {
-  return graphUrl(`${instagramAccountId}/subscribed_apps`, query);
+function subscribedApps(accountId: string, query: Record<string, string> = {}) {
+  return graphUrl(`${accountId}/subscribed_apps`, query);
 }
 
-function postSubscribedFields(instagramAccountId: string, accessToken: string, fields: readonly string[]) {
+function postSubscribedFields(accountId: string, accessToken: string, fields: readonly string[]) {
   // Fields go in the query string: both hosts accept that, and it is the only
   // form the Unified Login docs show.
-  return graphRequest<{ success: boolean }>(subscribedApps(instagramAccountId, { subscribed_fields: fields.join(",") }), {
+  return graphRequest<{ success: boolean }>(subscribedApps(accountId, { subscribed_fields: fields.join(",") }), {
     method: "POST",
     bearer: accessToken,
   });
 }
 
 /** What Instagram says it will send us for this account right now. A read: it changes nothing. */
-export async function getSubscribedFields(instagramAccountId: string, accessToken: string): Promise<string[]> {
+export async function getSubscribedFields(accountId: string, accessToken: string): Promise<string[]> {
   const { data } = await graphRequest<{ data?: Array<{ subscribed_fields?: string[] }> }>(
-    subscribedApps(instagramAccountId),
+    subscribedApps(accountId),
     { bearer: accessToken }
   );
   return [...new Set((data ?? []).flatMap((app) => app.subscribed_fields ?? []))];
@@ -143,11 +140,11 @@ export async function getSubscribedFields(instagramAccountId: string, accessToke
  * for those two is what the caller gets.
  */
 export async function subscribeInstagramAccountToWebhooks(
-  instagramAccountId: string,
+  accountId: string,
   accessToken: string
 ): Promise<{ success: boolean; fields: string[]; refused: string[] }> {
   try {
-    const result = await postSubscribedFields(instagramAccountId, accessToken, WEBHOOK_FIELDS);
+    const result = await postSubscribedFields(accountId, accessToken, WEBHOOK_FIELDS);
     return { ...result, fields: [...WEBHOOK_FIELDS], refused: [] };
   } catch (error) {
     if (error instanceof TokenExpiredError) throw error;
@@ -157,14 +154,14 @@ export async function subscribeInstagramAccountToWebhooks(
   const refused: string[] = [];
   for (const field of WEBHOOK_FIELDS) {
     try {
-      await postSubscribedFields(instagramAccountId, accessToken, [...fields, field]);
+      await postSubscribedFields(accountId, accessToken, [...fields, field]);
       fields.push(field);
     } catch {
       refused.push(field);
     }
   }
   if (!ESSENTIAL_FIELDS.every((field) => fields.includes(field))) {
-    await postSubscribedFields(instagramAccountId, accessToken, ESSENTIAL_FIELDS);
+    await postSubscribedFields(accountId, accessToken, ESSENTIAL_FIELDS);
   }
   return { success: true, fields, refused };
 }

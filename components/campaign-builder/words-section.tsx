@@ -41,6 +41,11 @@ export function WordsSection({ form, update }: SectionProps) {
       )}
 
       <ToggleRow
+        label="also answer comments already there (last 7 days)"
+        on={form.rewind}
+        onToggle={() => update({ rewind: !form.rewind })}
+      />
+      <ToggleRow
         label="reply to their comments under the post"
         on={form.publicReplyEnabled}
         onToggle={() => update({ publicReplyEnabled: !form.publicReplyEnabled })}

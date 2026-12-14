@@ -44,6 +44,8 @@ export interface CampaignForm {
   /** Comma-separated, kept raw while typing; see parseKeywords. */
   keywordText: string;
   dmTriggerEnabled: boolean;
+  /** Also answer the matching comments already on the post (last 7 days). */
+  rewind: boolean;
 
   publicReplyEnabled: boolean;
   publicReplyMessages: string[];
@@ -83,6 +85,7 @@ export const EMPTY_FORM: CampaignForm = {
   matchMode: "specific",
   keywordText: "",
   dmTriggerEnabled: false,
+  rewind: false,
   publicReplyEnabled: false,
   publicReplyMessages: [""],
   openingDmEnabled: false,
@@ -141,6 +144,7 @@ export function formFromCampaign(c: SavedCampaign, current: CampaignForm): Campa
     matchMode: c.matchAnyWord ? "any" : "specific",
     keywordText: c.keywords.join(", "),
     dmTriggerEnabled: c.dmTriggerEnabled ?? false,
+    rewind: c.rewindPending ?? false,
     publicReplyEnabled: c.publicReplyEnabled,
     // The editor always shows at least one (possibly empty) reply input.
     publicReplyMessages: publicReplies.length ? publicReplies : [""],
@@ -250,6 +254,7 @@ export function buildCampaignPayload(form: CampaignForm, { username, isActive, e
     openingDmMessage: form.openingDmEnabled ? form.openingDmMessage : null,
     openingDmButtonLabel: form.openingDmEnabled ? form.openingDmButtonLabel : null,
     publicReplyEnabled: form.publicReplyEnabled,
+    rewindPending: form.rewind,
     publicReplyMessages: form.publicReplyEnabled
       ? form.publicReplyMessages.map((m) => m.trim()).filter(Boolean)
       : [],

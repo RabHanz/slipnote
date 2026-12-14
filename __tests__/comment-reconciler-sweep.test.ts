@@ -17,7 +17,7 @@ const { db, queueAdd, getUserMedia, getRecentMediaComments, decryptToken, MetaAp
   }
   return {
     db: {
-      automation: { findMany: vi.fn() },
+      automation: { findMany: vi.fn(), update: vi.fn() },
       dmLog: { findMany: vi.fn() },
       operationalEvent: { create: vi.fn() },
       $queryRaw: vi.fn(),
@@ -50,6 +50,7 @@ function campaign(extra: object = {}) {
     keywords: ["guide"],
     wholeWordMatch: true,
     publicReplyEnabled: false,
+    rewindPending: false,
     workspaceId: "ws_1",
     instagramAccount: account,
     ...extra,
@@ -72,7 +73,7 @@ const events = () => db.operationalEvent.create.mock.calls.map((c) => c[0].data)
 
 beforeEach(() => {
   seq = 0;
-  for (const f of [db.automation.findMany, db.dmLog.findMany, db.operationalEvent.create, db.$queryRaw, queueAdd, getUserMedia, getRecentMediaComments, decryptToken]) {
+  for (const f of [db.automation.findMany, db.automation.update, db.dmLog.findMany, db.operationalEvent.create, db.$queryRaw, queueAdd, getUserMedia, getRecentMediaComments, decryptToken]) {
     f.mockReset();
   }
   decryptToken.mockReturnValue("token");
@@ -97,6 +98,7 @@ describe("reconcileComments", () => {
         keywords: true,
         wholeWordMatch: true,
         publicReplyEnabled: true,
+        rewindPending: true,
         workspaceId: true,
         instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true } },
       },
@@ -113,6 +115,28 @@ describe("reconcileComments", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reads back 156 hours while a rewind is pending, and clears it after a clean sweep", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T00:00:00Z"));
+    try {
+      db.automation.findMany.mockResolvedValue([campaign({ rewindPending: true })]);
+      getRecentMediaComments.mockResolvedValue([comment("guide please")]);
+      await reconcileComments();
+      expect(getRecentMediaComments).toHaveBeenCalledWith("token", "post_1", Date.parse("2026-12-03T12:00:00Z"));
+      expect(queueAdd).toHaveBeenCalledTimes(1);
+      expect(db.automation.update).toHaveBeenCalledWith({ where: { id: "auto_1" }, data: { rewindPending: false } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a rewind pending after a sweep with errors, and never touches a campaign without one", async () => {
+    db.automation.findMany.mockResolvedValue([campaign({ rewindPending: true }), campaign({ id: "auto_2" })]);
+    getRecentMediaComments.mockRejectedValue(new Error("rate limited"));
+    await reconcileComments();
+    expect(db.automation.update).not.toHaveBeenCalled();
   });
 
   it("enqueues a matching comment with the full job payload, then records the sweep", async () => {

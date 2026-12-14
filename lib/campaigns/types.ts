@@ -34,6 +34,7 @@ export interface SavedCampaign {
   followUpMessage: string | null;
   followUpDelayMinutes: number | null;
   publicReplyEnabled: boolean;
+  rewindPending?: boolean;
   /** Legacy single reply, still read when the list below is empty. */
   publicReplyMessage: string | null;
   publicReplyMessages: string[];

@@ -52,6 +52,7 @@ exports[`POST (create) > maps a minimal campaign 1`] = `
   "removeTags": [],
   "reportShareSlug": "rep1",
   "requireFollow": false,
+  "rewindPending": false,
   "smartApprovalFirstN": 10,
   "smartPublicReplyEnabled": false,
   "smartRepliesEnabled": false,
@@ -171,6 +172,7 @@ exports[`POST (create) > maps every field when everything is switched on 1`] = `
   ],
   "reportShareSlug": "rep1",
   "requireFollow": true,
+  "rewindPending": false,
   "smartApprovalFirstN": 3,
   "smartPublicReplyEnabled": true,
   "smartRepliesEnabled": true,
@@ -838,6 +840,9 @@ exports[`tool contract > publishes the same input JSON schemas to /api/v1 and /m
     },
     "requireFollow": {
       "default": false,
+      "type": "boolean",
+    },
+    "rewindPending": {
       "type": "boolean",
     },
     "secondaryButtonLabel": {
@@ -1586,6 +1591,9 @@ exports[`tool contract > publishes the same input JSON schemas to /api/v1 and /m
       "type": "boolean",
     },
     "requireFollow": {
+      "type": "boolean",
+    },
+    "rewindPending": {
       "type": "boolean",
     },
     "secondaryButtonLabel": {

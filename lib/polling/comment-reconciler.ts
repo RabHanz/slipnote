@@ -36,6 +36,11 @@ const HOUR_MS = 60 * 60 * 1000;
 const LOOKBACK_HOURS = Number(process.env.COMMENT_POLL_LOOKBACK_HOURS ?? 72);
 /** Most comments one campaign may queue in one sweep. */
 const MAX_QUEUED_PER_SWEEP = Number(process.env.COMMENT_POLL_MAX_PER_SWEEP ?? 30);
+/**
+ * Rewind reads back to Meta's 7-day private-reply limit, less half a day so a
+ * comment cannot age out between the sweep and the send.
+ */
+export const REWIND_HOURS = 7 * 24 - 12;
 /** For an any-post campaign: how many of the account's latest posts to read. */
 const RECENT_MEDIA_LIMIT = 10;
 
@@ -48,6 +53,7 @@ const campaignSelect = {
   keywords: true,
   wholeWordMatch: true,
   publicReplyEnabled: true,
+  rewindPending: true,
   workspaceId: true,
   instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true } },
 } as const;
@@ -68,6 +74,7 @@ interface SweptCampaign {
   keywords: string[];
   wholeWordMatch: boolean;
   publicReplyEnabled: boolean;
+  rewindPending: boolean;
   instagramAccount: SweptAccount;
 }
 
@@ -90,20 +97,34 @@ function emptyStat(campaign: SweptCampaign, keywords: string): SweepStat {
   return { campaign: campaign.name, keywords, matched: 0, alreadyReplied: 0, enqueued: 0, errors: [] };
 }
 
+/** Where this campaign's sweep starts reading: further back while a rewind is pending. */
+export function lookbackSince(nowMs: number, rewindPending: boolean): number {
+  return nowMs - (rewindPending ? REWIND_HOURS : LOOKBACK_HOURS) * HOUR_MS;
+}
+
+/** A rewind is done once a sweep ran without errors and stayed under the cap, so nothing older is waiting. */
+export function rewindDone(stat: Pick<SweepStat, "enqueued" | "errors">): boolean {
+  return stat.errors.length === 0 && stat.enqueued < MAX_QUEUED_PER_SWEEP;
+}
+
 /** One sweep across every active campaign. A failing campaign is recorded and the rest still run. */
 export async function reconcileComments(): Promise<void> {
   const campaigns = await prisma.automation.findMany({ where: { isActive: true }, select: campaignSelect });
 
-  const sinceMs = Date.now() - LOOKBACK_HOURS * HOUR_MS;
+  const nowMs = Date.now();
   const tokens = new TokenCache();
 
   for (const campaign of campaigns) {
+    const sinceMs = lookbackSince(nowMs, campaign.rewindPending);
     const stat = await sweepCampaign(campaign, sinceMs, tokens).catch((error): SweepStat => {
       const failed = emptyStat(campaign, campaign.keywords.join(","));
       failed.errors.push(describeError(error));
       return failed;
     });
     await recordSweep(campaign.workspaceId, stat);
+    if (campaign.rewindPending && rewindDone(stat)) {
+      await prisma.automation.update({ where: { id: campaign.id }, data: { rewindPending: false } });
+    }
   }
 }
 

@@ -132,6 +132,8 @@ const behaviourFields = {
 
 /** Later triggers and steps. These carry no create defaults; lib/campaigns/write.ts fills them in. */
 const extendedFields = {
+  /** Also answer the matching comments already on the post (up to Meta's 7 days). */
+  rewindPending: z.boolean().optional(),
   liveCommentsEnabled: z.boolean().optional(),
   refKey: z
     .union([z.string().trim().regex(/^[A-Za-z0-9_-]{1,64}$/, "A link name uses letters, numbers, - and _"), z.literal("")])

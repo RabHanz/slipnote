@@ -66,6 +66,7 @@ const STORED_AS_ON_CREATE: Tidiers<CreateAutomationInput> = {
   attachmentButtonLabel: blankToNull,
   conditionElseMessage: blankToNull,
   // Fields with no schema default get their stored default here.
+  rewindPending: (on) => on ?? false,
   liveCommentsEnabled: (on) => on ?? false,
   adTriggerEnabled: (on) => on ?? false,
   smartPublicReplyEnabled: (on) => on ?? false,

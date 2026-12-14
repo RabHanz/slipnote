@@ -1,5 +1,7 @@
+import { prisma } from "@/lib/db/client";
 import { getUserFollowStatus } from "@/lib/meta/client";
 import { recordEvent } from "@/lib/spine/record";
+import { formatError, LOG } from "./shared";
 
 /**
  * Whether this person follows the account: true, false, or null when Instagram
@@ -27,5 +29,14 @@ export async function checkFollow(
     automationId: campaign.id,
     igsid,
   });
+  // Stored on the contact for lib/follow/thanks.ts: a "no" that later turns "yes" is a new follow.
+  try {
+    await prisma.contact.updateMany({
+      where: { instagramAccountId: campaign.instagramAccountId, igsid },
+      data: { followsBusiness: follows, followCheckedAt: now },
+    });
+  } catch (error) {
+    console.log(`${LOG} Follow answer not stored:`, formatError(error));
+  }
   return follows;
 }

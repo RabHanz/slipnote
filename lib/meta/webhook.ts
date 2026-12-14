@@ -224,9 +224,27 @@ function collect<T, E>(items: Iterable<T>, toEvent: (item: T) => E | undefined):
 // ---------------------------------------------------------------------------
 
 const COMMENT_FIELDS: ReadonlySet<string> = new Set(["comments", "live_comments"]);
+/** Every public "changes" field (docs/research/snapshots-2026-12-09/meta-webhook-fields.md). */
+const KNOWN_CHANGE_FIELDS: ReadonlySet<string> = new Set([...COMMENT_FIELDS, "mentions", "story_insights"]);
+
+/**
+ * Meta's partner-only events (a follow, a share to story) arrive under field
+ * names it does not document. The raw payload is kept in WebhookEvent; this
+ * warning makes the first one easy to find.
+ */
+function warnOnUnknownFields(payload: WebhookPayload): void {
+  for (const entry of instagramEntries(payload)) {
+    for (const change of entry.changes ?? []) {
+      if (change.field && !KNOWN_CHANGE_FIELDS.has(change.field)) {
+        console.warn(`[webhook] Instagram sent a field Slipnote does not handle yet: ${change.field}`);
+      }
+    }
+  }
+}
 
 /** Parse comments, including comments during a Live, on the account's media. */
 export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
+  warnOnUnknownFields(payload);
   return collect(feedChanges(payload, COMMENT_FIELDS), ({ entry, field, value }) => {
     const instagramAccountId = entry.id;
     const commentId = value?.id ?? value?.comment_id;

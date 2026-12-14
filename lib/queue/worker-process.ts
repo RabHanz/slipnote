@@ -9,6 +9,7 @@
 
 import os from "node:os";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
+import { sweepFollowThanks } from "@/lib/follow/thanks";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { LOG } from "@/lib/queue/dm-worker/shared";
@@ -32,6 +33,10 @@ async function guarded(label: string, task: () => Promise<unknown>): Promise<voi
 /** The periodic jobs beside the queue worker. Each runs in its own guard. */
 export async function sweep(): Promise<void> {
   await guarded("Comment reconciliation failed", reconcileComments);
+  await guarded("Follow thanks sweep failed", async () => {
+    const follows = await sweepFollowThanks();
+    if (follows.thanked || follows.errors) console.log(`${LOG} Follow thanks:`, follows);
+  });
 }
 
 /** Starts the worker, its heartbeat and the sweep. Returns `stop`, which closes the worker and the timers. */

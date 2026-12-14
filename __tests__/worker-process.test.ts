@@ -6,7 +6,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { close, recordWorkerHeartbeat, reconcileComments } = vi.hoisted(() => ({
+const { close, recordWorkerHeartbeat, reconcileComments, sweepFollowThanks } = vi.hoisted(() => ({
+  sweepFollowThanks: vi.fn(),
   close: vi.fn(),
   recordWorkerHeartbeat: vi.fn(),
   reconcileComments: vi.fn(),
@@ -15,6 +16,7 @@ const { close, recordWorkerHeartbeat, reconcileComments } = vi.hoisted(() => ({
 vi.mock("@/lib/queue/dm-worker", () => ({ createDMWorker: () => ({ close }) }));
 vi.mock("@/lib/ops/worker-health", () => ({ recordWorkerHeartbeat }));
 vi.mock("@/lib/polling/comment-reconciler", () => ({ reconcileComments }));
+vi.mock("@/lib/follow/thanks", () => ({ sweepFollowThanks }));
 vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 
 import { startWorkerProcess } from "../lib/queue/worker-process";
@@ -24,6 +26,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   for (const f of [close, recordWorkerHeartbeat, reconcileComments]) f.mockReset().mockResolvedValue(undefined);
+  sweepFollowThanks.mockReset().mockResolvedValue({ thanked: 0, errors: 0 });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -73,5 +76,21 @@ describe("startWorkerProcess", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(recordWorkerHeartbeat).toHaveBeenCalledTimes(1);
     expect(reconcileComments).not.toHaveBeenCalled();
+  });
+
+  it("thanks new followers on every sweep, even after the comment sweep failed, and logs only when something happened", async () => {
+    reconcileComments.mockRejectedValue(new Error("meta down"));
+    sweepFollowThanks.mockResolvedValueOnce({ thanked: 2, errors: 0 });
+    const { stop } = startWorkerProcess();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sweepFollowThanks).toHaveBeenCalledTimes(1);
+    expect(console.log).toHaveBeenCalledWith("[DM Worker] Follow thanks:", { thanked: 2, errors: 0 });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(sweepFollowThanks).toHaveBeenCalledTimes(2);
+    expect(console.log).not.toHaveBeenCalledWith("[DM Worker] Follow thanks:", { thanked: 0, errors: 0 });
+    sweepFollowThanks.mockRejectedValueOnce(new Error("db down"));
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(console.error).toHaveBeenCalledWith("[DM Worker] Follow thanks sweep failed:", "db down");
+    await stop();
   });
 });

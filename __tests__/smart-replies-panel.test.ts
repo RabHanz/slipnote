@@ -210,4 +210,44 @@ describe("the smart replies panel", () => {
     await flush();
     expect(html(render())).toContain("Could not save that. Try again.");
   });
+
+  it("stops Loading when the first check can't connect, and keeps what it had on a later one", async () => {
+    list = new Error("offline");
+    render();
+    await flush();
+    expect(html(render())).toContain("No smart replies yet.");
+    list = { body: { success: true, data: { items: [item({ status: "SENT" })] } } };
+    intervals[0].fn();
+    await flush();
+    list = new Error("offline");
+    intervals[0].fn();
+    await flush();
+    expect(html(render())).toContain("how do I get the guide?");
+  });
+
+  it("frees the buttons and says so when a decision can't connect", async () => {
+    list = { body: { success: true, data: { items: [item()] } } };
+    render();
+    await flush();
+    decision = new Error("offline");
+    (buttons(render())[0].props.onClick as () => void)();
+    await flush();
+    const tree = render();
+    expect(html(tree)).toContain("Could not save that. Try again.");
+    expect(buttons(tree).map((b) => b.props.disabled)).toEqual([false, false]);
+  });
+
+  it("drops a slow answer for an account no longer shown", async () => {
+    let answerFirst!: (v: { json: () => Promise<unknown> }) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)));
+    render("acct_1");
+    list = { body: { success: true, data: { items: [item({ id: "b1", commentText: "second account" })] } } };
+    render("acct_2");
+    await flush();
+    answerFirst({ json: async () => ({ success: true, data: { items: [item({ commentText: "first account" })] } }) });
+    await flush();
+    const page = html(render("acct_2"));
+    expect(page).toContain("second account");
+    expect(page).not.toContain("first account");
+  });
 });

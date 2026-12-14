@@ -20,9 +20,11 @@ vi.mock("@/lib/db/client", () => {
       workspaceMember: {
         upsert: op("member.upsert"),
         findFirst: async (q: unknown) => (m.log.push(["membership", q]), m.membership),
-        findMany: async (q: { where: { workspaceId: { in: string[] } } }) => (
+        findMany: async (q: { where: { role?: string; workspaceId: { in: string[] } } }) => (
           m.log.push(["members", q]),
-          Object.entries(m.roles).map(([workspaceId, role]) => ({ workspaceId, role }))
+          Object.entries(m.roles)
+            .filter(([w, role]) => q.where.workspaceId.in.includes(w) && (!q.where.role || q.where.role === role))
+            .map(([workspaceId]) => ({ workspaceId }))
         ),
       },
       workspace: { create: async (q: unknown) => (m.log.push(["create", q]), { id: "new" }) },
@@ -93,4 +95,18 @@ describe("workspace on sign-in", () => {
     m.membership = { workspace: { id: "w9" }, role: "MEMBER" };
     expect(await getPrimaryWorkspace("u1")).toEqual({ id: "w9" });
   });
+
+  it("accepts an invitation to a workspace the person owns without changing their role", async () => {
+    m.invitations = [invite("i1", "w1", "MEMBER"), invite("i2", "w2", "ADMIN")];
+    m.roles = { w1: "OWNER", w2: "MEMBER" };
+    m.membership = { workspace: { id: "w1" }, role: "OWNER" };
+    await ensureWorkspaceForUser("u1", "o@x.test");
+    const txs = m.log.filter(([k]) => k === "tx").map(([, ops]) => (ops as Array<{ op: string }>).map((o) => o.op));
+    expect(txs).toEqual([["invitation.update"], ["member.upsert", "invitation.update"]]);
+    expect(m.log.find(([k]) => k === "members")).toEqual([
+      "members",
+      { where: { userId: "u1", role: "OWNER", workspaceId: { in: ["w1", "w2"] } }, select: { workspaceId: true } },
+    ]);
+  });
 });
+

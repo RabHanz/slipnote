@@ -17,7 +17,7 @@ vi.mock("react", async (importOriginal) => {
 
 // Each recharts part renders as a tag carrying its plain props, and keeps all its props for the tests.
 vi.mock("recharts", () => {
-  const part = (name: string) => (props: Record<string, unknown> & { children?: ReactNode }) => {
+  const part = (name: string) => function RechartsPart(props: Record<string, unknown> & { children?: ReactNode }) {
     chartProps[name] = props;
     const plain = Object.fromEntries(
       Object.entries(props)

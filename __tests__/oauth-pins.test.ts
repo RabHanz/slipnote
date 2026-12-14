@@ -168,3 +168,21 @@ describe("token encryption", () => {
     expect(() => encryptToken("x")).toThrow("ENCRYPTION_KEY must be a 32-byte hex string");
   });
 });
+
+describe("fixes in the rewrite", () => {
+  it("refuses a state with anything after the signature", () => {
+    expect(verifyOAuthState(`${createOAuthState("ws_1")}.extra`)).toBeNull();
+  });
+
+  it("reports a non-JSON error page instead of a parse error", async () => {
+    stubFetch(502, "<html>Bad gateway</html>");
+    await expect(exchangeCodeForToken("c", "r")).rejects.toThrow("Token exchange failed: <html>Bad gateway</html>");
+    stubFetch(500, "");
+    await expect(exchangeCodeForToken("c", "r")).rejects.toThrow("Token exchange failed: HTTP 500");
+  });
+
+  it("fails an Instagram reply without a token instead of returning none", async () => {
+    stubFetch(200, { user_id: 1 });
+    await expect(exchangeCodeForToken("c", "r")).rejects.toThrow('Token exchange failed: {"user_id":1}');
+  });
+});

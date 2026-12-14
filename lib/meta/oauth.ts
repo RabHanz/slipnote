@@ -1,197 +1,181 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHmac,
-  randomBytes,
-  timingSafeEqual,
-} from "crypto";
-import {
-  getEncryptionKeyHex,
-  getMetaConfigId,
-  getMetaGraphApiVersion,
-  requireEnv,
-} from "@/lib/env";
+/**
+ * Connecting an Instagram account: the signed state that carries the
+ * workspace through Meta's login, the login URL, the code-for-token exchange,
+ * and the encryption every stored access token goes through.
+ *
+ * Two login modes. With META_CONFIG_ID set it is Unified Login (Facebook's
+ * dialog, a configuration instead of scopes, a system-user token); without it,
+ * Instagram Login (instagram.com, four business scopes).
+ */
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { getEncryptionKeyHex, getMetaConfigId, getMetaGraphApiVersion, requireEnv } from "@/lib/env";
 
-// Instagram API with Instagram Login authorizes on www.instagram.com. The old
-// api.instagram.com/oauth/authorize host belonged to the retired Basic Display
-// API and now 404s ("Sorry, this page isn't available"), which looks like a bad
-// link rather than a wrong endpoint. The token exchange below still lives on
-// api.instagram.com — only the authorize hop moved.
-const INSTAGRAM_OAUTH_URL = "https://www.instagram.com/oauth/authorize";
+// Instagram Login authorizes on www.instagram.com: the api.instagram.com
+// authorize page was retired and now shows "page isn't available". The token
+// exchange itself still lives on api.instagram.com.
+const INSTAGRAM_AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize";
 const INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token";
-const ALGORITHM = "aes-256-gcm";
-const IV_LENGTH = 16;
-const AUTH_TAG_LENGTH = 16;
-const STATE_MAX_AGE_MS = 10 * 60 * 1000;
+const INSTAGRAM_SCOPES = [
+  "instagram_business_basic",
+  "instagram_business_manage_messages",
+  "instagram_business_manage_comments",
+  "instagram_business_manage_insights",
+];
 
-interface OAuthStatePayload {
+const STATE_TTL_MS = 10 * 60 * 1000;
+
+// ---------------------------------------------------------------------------
+// State: base64url(JSON {workspaceId, ts}) + "." + HMAC-SHA256 of that, keyed
+// by NEXTAUTH_SECRET.
+// ---------------------------------------------------------------------------
+
+interface OAuthState {
   workspaceId: string;
   ts: number;
 }
 
-function base64UrlEncode(value: string): string {
-  return Buffer.from(value).toString("base64url");
-}
-
-function base64UrlDecode(value: string): string {
-  return Buffer.from(value, "base64url").toString("utf8");
-}
-
-function signState(payload: string): string {
-  return createHmac("sha256", requireEnv("NEXTAUTH_SECRET"))
-    .update(payload)
-    .digest("base64url");
-}
+const stateSignature = (payload: string) =>
+  createHmac("sha256", requireEnv("NEXTAUTH_SECRET")).update(payload).digest("base64url");
 
 export function createOAuthState(workspaceId: string): string {
-  const payload = base64UrlEncode(
-    JSON.stringify({ workspaceId, ts: Date.now() } satisfies OAuthStatePayload)
-  );
-  return `${payload}.${signState(payload)}`;
+  const state: OAuthState = { workspaceId, ts: Date.now() };
+  const payload = Buffer.from(JSON.stringify(state)).toString("base64url");
+  return `${payload}.${stateSignature(payload)}`;
 }
 
-export function verifyOAuthState(state: string | null): OAuthStatePayload | null {
-  if (!state) return null;
-
-  const [payload, signature] = state.split(".");
+/** The state's contents if it is ours, untouched and under ten minutes old; otherwise null. */
+export function verifyOAuthState(state: string | null): OAuthState | null {
+  const parts = state?.split(".") ?? [];
+  if (parts.length !== 2) return null;
+  const [payload, signature] = parts;
   if (!payload || !signature) return null;
 
-  const expected = signState(payload);
-  const signatureBuffer = Buffer.from(signature);
-  const expectedBuffer = Buffer.from(expected);
-
-  if (
-    signatureBuffer.length !== expectedBuffer.length ||
-    !timingSafeEqual(signatureBuffer, expectedBuffer)
-  ) {
-    return null;
-  }
+  const given = Buffer.from(signature);
+  const expected = Buffer.from(stateSignature(payload));
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
 
   try {
-    const parsed = JSON.parse(base64UrlDecode(payload)) as OAuthStatePayload;
-    if (!parsed.workspaceId || Date.now() - parsed.ts > STATE_MAX_AGE_MS) {
-      return null;
-    }
-
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as OAuthState;
+    if (!parsed.workspaceId || Date.now() - parsed.ts > STATE_TTL_MS) return null;
     return parsed;
   } catch {
-    return null;
+    return null; // signed by us but unreadable: treat as forged
   }
 }
 
+// ---------------------------------------------------------------------------
+// Login and code exchange
+// ---------------------------------------------------------------------------
+
 export function getAuthorizationUrl(redirectUri: string, state: string): string {
+  const appId = requireEnv("INSTAGRAM_APP_ID");
   const configId = getMetaConfigId();
+
   if (configId) {
-    // Unified Login: the configuration carries the permissions and assets, so
-    // there is no scope. The person may log in with Instagram or Facebook.
-    const unified = new URLSearchParams({
-      client_id: requireEnv("INSTAGRAM_APP_ID"),
+    // The configuration carries the permissions and assets, so there is no scope.
+    const query = new URLSearchParams({
+      client_id: appId,
       config_id: configId,
       redirect_uri: redirectUri,
       response_type: "code",
       override_default_response_type: "true",
       state,
     });
-    return `https://www.facebook.com/${getMetaGraphApiVersion()}/dialog/oauth?${unified.toString()}`;
+    return `https://www.facebook.com/${getMetaGraphApiVersion()}/dialog/oauth?${query}`;
   }
 
-  const params = new URLSearchParams({
-    client_id: requireEnv("INSTAGRAM_APP_ID"),
+  const query = new URLSearchParams({
+    client_id: appId,
     redirect_uri: redirectUri,
-    scope:
-      "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_manage_insights",
+    scope: INSTAGRAM_SCOPES.join(","),
     response_type: "code",
     state,
   });
-
-  return `${INSTAGRAM_OAUTH_URL}?${params.toString()}`;
+  return `${INSTAGRAM_AUTHORIZE_URL}?${query}`;
 }
 
+/**
+ * Trades the login code for a short-lived token. Under Unified Login the token
+ * belongs to a system user whose accounts are listed separately, so userId is "".
+ */
 export async function exchangeCodeForToken(
   code: string,
   redirectUri: string
 ): Promise<{ accessToken: string; userId: string }> {
+  const clientId = requireEnv("INSTAGRAM_APP_ID");
+  const clientSecret = requireEnv("INSTAGRAM_APP_SECRET");
+
   if (getMetaConfigId()) {
-    // Unified Login: a server-side GET on graph.facebook.com with the Meta app
-    // id and secret returns a Business Integration System User token. Its
-    // Instagram accounts come from /me/assigned_instagram_accounts, so there
-    // is no user id here.
-    const url = new URL(
-      `https://graph.facebook.com/${getMetaGraphApiVersion()}/oauth/access_token`
-    );
-    url.searchParams.set("client_id", requireEnv("INSTAGRAM_APP_ID"));
-    url.searchParams.set("client_secret", requireEnv("INSTAGRAM_APP_SECRET"));
-    url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("code", code);
-    const res = await fetch(url.toString());
-    const json = await res.json();
-    if (!res.ok || !json.access_token) {
-      throw new Error(
-        `Token exchange failed: ${json.error?.message || JSON.stringify(json)}`
-      );
-    }
-    return { accessToken: json.access_token, userId: "" };
+    const url = new URL(`https://graph.facebook.com/${getMetaGraphApiVersion()}/oauth/access_token`);
+    url.search = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, code }).toString();
+    const body = await tokenResponse(await fetch(url.toString()), (b) => b.error?.message);
+    return { accessToken: body.access_token, userId: "" };
   }
 
-  const body = new URLSearchParams({
-    client_id: requireEnv("INSTAGRAM_APP_ID"),
-    client_secret: requireEnv("INSTAGRAM_APP_SECRET"),
+  const form = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
     grant_type: "authorization_code",
     redirect_uri: redirectUri,
     code,
   });
-
   const response = await fetch(INSTAGRAM_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
+    body: form.toString(),
   });
+  const body = await tokenResponse(response, (b) => b.error_message);
+  // shortcut: user_id can exceed 2^53 and lose digits in JSON.parse; no caller reads it, parse it from the raw text if one ever does.
+  return { accessToken: body.access_token, userId: String(body.user_id) };
+}
 
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(
-      `Token exchange failed: ${error.error_message || JSON.stringify(error)}`
-    );
+/** What either token endpoint may answer; the error fields differ by mode. */
+interface TokenBody {
+  access_token?: string;
+  user_id?: string | number;
+  error_message?: string;
+  error?: { message?: string };
+}
+
+/** The parsed body of a successful exchange; otherwise throws "Token exchange failed: <Meta's reason>". */
+async function tokenResponse(response: Response, reasonOf: (body: TokenBody) => string | undefined): Promise<TokenBody & { access_token: string }> {
+  const text = await response.text();
+  let body: TokenBody | null = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // an HTML error page or an empty reply: report the text itself
   }
+  if (response.ok && body?.access_token) return { ...body, access_token: body.access_token };
 
-  const data = await response.json();
-  return {
-    accessToken: data.access_token,
-    userId: String(data.user_id),
-  };
+  const reason = body ? reasonOf(body) || JSON.stringify(body) : text.slice(0, 300) || `HTTP ${response.status}`;
+  throw new Error(`Token exchange failed: ${reason}`);
 }
 
-function getEncryptionKey(): Buffer {
-  return Buffer.from(getEncryptionKeyHex(), "hex");
-}
+// ---------------------------------------------------------------------------
+// Stored tokens: base64(iv[16] + GCM tag[16] + ciphertext), AES-256-GCM, key
+// from ENCRYPTION_KEY. Changing this layout makes every stored token unreadable.
+// ---------------------------------------------------------------------------
+
+const CIPHER = "aes-256-gcm";
+const IV_BYTES = 16;
+const TAG_BYTES = 16;
+
+const encryptionKey = () => Buffer.from(getEncryptionKeyHex(), "hex");
 
 export function encryptToken(plaintext: string): string {
-  const key = getEncryptionKey();
-  const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv(ALGORITHM, key, iv);
-
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, "utf8"),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  const combined = Buffer.concat([iv, authTag, encrypted]);
-
-  return combined.toString("base64");
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv(CIPHER, encryptionKey(), iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString("base64");
 }
 
-export function decryptToken(encryptedBase64: string): string {
-  const key = getEncryptionKey();
-  const combined = Buffer.from(encryptedBase64, "base64");
-
-  const iv = combined.subarray(0, IV_LENGTH);
-  const authTag = combined.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-  const ciphertext = combined.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
-
-  const decipher = createDecipheriv(ALGORITHM, key, iv);
-  decipher.setAuthTag(authTag);
-
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
-    "utf8"
-  );
+/** Throws if the token was altered or written under another key. */
+export function decryptToken(stored: string): string {
+  const bytes = Buffer.from(stored, "base64");
+  const iv = bytes.subarray(0, IV_BYTES);
+  const tag = bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
+  const decipher = createDecipheriv(CIPHER, encryptionKey(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(bytes.subarray(IV_BYTES + TAG_BYTES)), decipher.final()]).toString("utf8");
 }

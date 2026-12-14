@@ -1,24 +1,21 @@
+/**
+ * The inbox's DM threads: list them, and reply in one. Both run behind the
+ * capability layer, so the app, /api/v1 and /mcp share them; input is
+ * already validated by the capability's schema.
+ */
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { reserveDMSlot } from "@/lib/utils/rate-limiter";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
-import {
-  getConversationMessages,
-  getConversations,
-  plainMetaError,
-  sendDirectMessage,
-} from "@/lib/meta/client";
+import { getConversationMessages, getConversations, plainMetaError, sendDirectMessage } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { windowFromMessages } from "@/lib/messaging/window";
 
 export interface ConversationListItem {
   id: string;
+  /** The other person in the thread ("" and null when Meta names nobody). */
   contact: { id: string; username: string | null };
   updatedTime: string | null;
-  lastMessage: {
-    text: string;
-    fromMe: boolean;
-    createdTime: string | null;
-  } | null;
+  lastMessage: { text: string; fromMe: boolean; createdTime: string | null } | null;
 }
 
 export interface ConversationsResponse {
@@ -26,160 +23,105 @@ export interface ConversationsResponse {
   account: { id: string; username: string; instagramId: string };
 }
 
-// List the account's DM conversations for the inbox.
-export async function GET(ctx: CapabilityContext, input: Input) {
-  const workspaceId = ctx.workspaceId;
+type MetaConversation = Awaited<ReturnType<typeof getConversations>>[number];
 
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    (input["instagramAccountId"] ?? null)
-  );
-  if (!account) {
-    return json(
-      { success: false, error: "Instagram account not connected." },
-      { status: 400 }
-    );
-  }
+const notConnected = () => json({ success: false, error: "Instagram account not connected." }, { status: 400 });
+
+const WINDOW_CLOSED =
+  "The reply window is closed. Instagram lets you reply only within 24 hours of their last message. You can reply as soon as they write again.";
+const RATE_LIMIT_RETRY_SECONDS = 1800;
+
+function toListItem(thread: MetaConversation, ownId: string): ConversationListItem {
+  const people = thread.participants?.data ?? [];
+  // A thread lists both sides; with only one, it is shown as is.
+  const contact = people.find((p) => p.id !== ownId) ?? people[0];
+  const last = thread.messages?.data?.[0];
+  return {
+    id: thread.id,
+    contact: { id: contact?.id ?? "", username: contact?.username ?? null },
+    updatedTime: thread.updated_time ?? null,
+    lastMessage: last
+      ? { text: last.message ?? "", fromMe: last.from?.id === ownId, createdTime: last.created_time ?? null }
+      : null,
+  };
+}
+
+/** conversations.list: the account's threads, newest first as Meta returns them. */
+export async function GET(ctx: CapabilityContext, input: Input) {
+  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, input["instagramAccountId"] ?? null);
+  if (!account) return notConnected();
 
   try {
-    const accessToken = decryptToken(account.accessToken);
-    const raw = await getConversations(accessToken, account.instagramId);
-
-    const conversations: ConversationListItem[] = raw.map((c) => {
-      const participants = c.participants?.data ?? [];
-      const contact =
-        participants.find((p) => p.id !== account.instagramId) ??
-        participants[0] ??
-        null;
-      const last = c.messages?.data?.[0] ?? null;
-
-      return {
-        id: c.id,
-        contact: {
-          id: contact?.id ?? "",
-          username: contact?.username ?? null,
-        },
-        updatedTime: c.updated_time ?? null,
-        lastMessage: last
-          ? {
-              text: last.message ?? "",
-              fromMe: last.from?.id === account.instagramId,
-              createdTime: last.created_time ?? null,
-            }
-          : null,
-      };
-    });
-
+    const threads = await getConversations(decryptToken(account.accessToken), account.instagramId);
     const data: ConversationsResponse = {
-      conversations,
-      account: {
-        id: account.id,
-        username: account.username,
-        instagramId: account.instagramId,
-      },
+      conversations: threads.map((t) => toListItem(t, account.instagramId)),
+      account: { id: account.id, username: account.username, instagramId: account.instagramId },
     };
     return json({ success: true, data });
   } catch (err) {
     console.error("[Conversations] Error:", err);
-    const message = plainMetaError(err, "Failed to load conversations");
-    return json({ success: false, error: message }, { status: 500 });
+    return json({ success: false, error: plainMetaError(err, "Failed to load conversations") }, { status: 500 });
   }
 }
 
-// Send a direct message reply.
+interface ReplyInput {
+  instagramAccountId?: string;
+  conversationId?: string;
+  recipientId?: string;
+  text?: string;
+}
+
+/**
+ * conversations.reply: sends a DM in a thread, by hand or from an agent.
+ * Refused, without calling Meta's send, when the 24-hour window is closed,
+ * when the recipient isn't in that thread (a stale or forged id can't reach
+ * anyone else), or when the account is at Meta's hourly cap.
+ */
 export async function POST(ctx: CapabilityContext, input: Input) {
-  const workspaceId = ctx.workspaceId;
-
-  let body: {
-    instagramAccountId?: string;
-    conversationId?: string;
-    recipientId?: string;
-    text?: string;
-  };
-  try {
-    body = input;
-  } catch {
-    return json(
-      { success: false, error: "Invalid request body" },
-      { status: 400 }
-    );
+  const { instagramAccountId, conversationId, recipientId } = input as ReplyInput;
+  const text = (input as ReplyInput).text?.trim();
+  if (!recipientId || !conversationId || !text) {
+    return json({ success: false, error: "A conversation and message are required." }, { status: 400 });
   }
 
-  const text = body.text?.trim();
-  if (!body.recipientId || !body.conversationId || !text) {
-    return json(
-      { success: false, error: "A conversation and message are required." },
-      { status: 400 }
-    );
-  }
-
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    body.instagramAccountId ?? null
-  );
-  if (!account) {
-    return json(
-      { success: false, error: "Instagram account not connected." },
-      { status: 400 }
-    );
-  }
+  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, instagramAccountId ?? null);
+  if (!account) return notConnected();
 
   try {
-    const accessToken = decryptToken(account.accessToken);
-
-    // Check the 24-hour window ourselves, from the thread itself, so a closed
-    // window is refused with a plain reason instead of Meta's error text. The
-    // recipient must also be in this conversation, so a stale or forged id
-    // cannot reach someone else.
-    const thread = (
-      await getConversationMessages(accessToken, body.conversationId)
-    ).map((m) => ({
-      fromId: m.from?.id ?? null,
-      fromMe: m.from?.id === account.instagramId,
-      createdTime: m.created_time ?? null,
+    const token = decryptToken(account.accessToken);
+    const thread = (await getConversationMessages(token, conversationId)).map((message) => ({
+      fromId: message.from?.id ?? null,
+      fromMe: message.from?.id === account.instagramId,
+      createdTime: message.created_time ?? null,
     }));
+
+    // Judged from the thread itself so a closed window gets a plain reason, not Meta's error text.
     const replyWindow = windowFromMessages(thread);
     if (!replyWindow.open) {
-      return json(
-        {
-          success: false,
-          code: "window_closed",
-          error:
-            "The reply window is closed. Instagram lets you reply only within 24 hours of their last message. You can reply as soon as they write again.",
-          data: { window: replyWindow },
-        },
-        { status: 409 }
-      );
+      return json({ success: false, code: "window_closed", error: WINDOW_CLOSED, data: { window: replyWindow } }, { status: 409 });
+    }
+    if (!thread.some((m) => m.fromId === recipientId)) {
+      return json({ success: false, error: "That person is not in this conversation." }, { status: 400 });
     }
 
-    if (!thread.some((m) => m.fromId === body.recipientId)) {
-      return json(
-        { success: false, error: "That person is not in this conversation." },
-        { status: 400 }
-      );
-    }
-
-    // Meta caps private replies per account per hour; share the worker's counter so a person or an agent replying by hand cannot push the campaigns over it.
+    // The campaigns' own counter, so replies by hand can't push them over Meta's cap.
     const slot = await reserveDMSlot(account.instagramId);
     if (!slot.allowed) {
       return json(
-        { success: false, code: "rate_limited", error: "This account reached Instagram's hourly message limit.", retry_after: 1800 },
+        {
+          success: false,
+          code: "rate_limited",
+          error: "This account reached Instagram's hourly message limit.",
+          retry_after: RATE_LIMIT_RETRY_SECONDS,
+        },
         { status: 429 }
       );
     }
 
-    const result = await sendDirectMessage(
-      accessToken,
-      account.instagramId,
-      body.recipientId,
-      text
-    );
-    return json({ success: true, data: result });
+    const sent = await sendDirectMessage(token, account.instagramId, recipientId, text);
+    return json({ success: true, data: sent });
   } catch (err) {
     console.error("[Conversations] Send error:", err);
-    // Surface Meta's own message — the common case is the 24-hour messaging
-    // window having closed, which the user needs to see explicitly.
-    const message = plainMetaError(err, "Failed to send message");
-    return json({ success: false, error: message }, { status: 502 });
+    return json({ success: false, error: plainMetaError(err, "Failed to send message") }, { status: 502 });
   }
 }

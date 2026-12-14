@@ -1,20 +1,52 @@
 "use client";
 
 /**
- * Files sent with a message: pick one, it uploads to this instance, and the
- * list shows what goes out. Instagram's own limits are checked before upload.
+ * The files sent with a message. A chosen file is checked against Instagram's
+ * limits, uploaded to this instance, and added to the list of what goes out.
  */
 
 import { useRef, useState } from "react";
 import { MAX_ATTACHMENTS, rejectReason, type Attachment } from "@/lib/media";
 
+/** The file types Instagram takes, so the chooser offers only those. */
 const ACCEPT = ".png,.jpg,.jpeg,.mp4,.mov,.webm,.m4a,.aac,.wav,.pdf";
-const LABEL: Record<Attachment["type"], string> = {
+const KIND_LABEL: Record<Attachment["type"], string> = {
   image: "Image",
   video: "Video",
   audio: "Audio",
   file: "PDF",
 };
+
+/** Upload one file; the attachment it became, or why it didn't. */
+async function uploadFile(file: File): Promise<{ attachment: Attachment } | { error: string }> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const reply = await (await fetch("/api/media", { method: "POST", body: form })).json();
+    return reply.success ? { attachment: reply.data as Attachment } : { error: reply.error || "Upload failed" };
+  } catch {
+    return { error: "Upload failed" };
+  }
+}
+
+function AttachedFile({ file, onRemove }: { file: Attachment; onRemove: () => void }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+      <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-muted">{KIND_LABEL[file.type]}</span>
+      <a href={file.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-foreground hover:underline">
+        {file.name || file.url}
+      </a>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="shrink-0 rounded px-2 py-1 text-xs text-muted hover:text-error"
+        aria-label={`Remove ${file.name || "file"}`}
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
 
 export default function AttachmentPicker({
   value,
@@ -25,67 +57,55 @@ export default function AttachmentPicker({
   onChange: (next: Attachment[]) => void;
   label?: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function upload(file: File) {
-    const reason = rejectReason(file.name, file.size);
-    if (reason) return setError(reason);
-    setBusy(true);
-    setError(null);
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      const res = await fetch("/api/media", { method: "POST", body });
-      const data = await res.json();
-      if (!data.success) setError(data.error || "Upload failed");
-      else onChange([...value, data.data as Attachment]);
-    } catch {
-      setError("Upload failed");
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
+  /** Empty the chooser, so picking the same file again still counts as a change. */
+  const resetChooser = () => {
+    if (chooser.current) chooser.current.value = "";
+  };
+
+  async function attach(file: File) {
+    const refused = rejectReason(file.name, file.size);
+    if (refused) {
+      setError(refused);
+      resetChooser();
+      return;
     }
+    setUploading(true);
+    setError(null);
+    const uploaded = await uploadFile(file);
+    if ("error" in uploaded) setError(uploaded.error);
+    else onChange([...value, uploaded.attachment]);
+    setUploading(false);
+    resetChooser();
   }
 
   return (
     <div className="space-y-1.5">
-      {value.map((a, i) => (
-        <div
-          key={a.url}
-          className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"
-        >
-          <span className="rounded bg-surface px-1.5 py-0.5 text-xs text-muted">{LABEL[a.type]}</span>
-          <a href={a.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-foreground hover:underline">
-            {a.name || a.url}
-          </a>
-          <button
-            type="button"
-            onClick={() => onChange(value.filter((_, idx) => idx !== i))}
-            className="shrink-0 rounded px-2 py-1 text-xs text-muted hover:text-error"
-            aria-label={`Remove ${a.name || "file"}`}
-          >
-            Remove
-          </button>
-        </div>
+      {value.map((file, index) => (
+        <AttachedFile key={file.url} file={file} onRemove={() => onChange(value.filter((_, at) => at !== index))} />
       ))}
       {value.length < MAX_ATTACHMENTS && (
         <>
           <input
-            ref={input}
+            ref={chooser}
             type="file"
             accept={ACCEPT}
             className="hidden"
-            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              return file && attach(file);
+            }}
           />
           <button
             type="button"
-            disabled={busy}
-            onClick={() => input.current?.click()}
+            disabled={uploading}
+            onClick={() => chooser.current?.click()}
             className="w-full rounded-lg border border-dashed border-border py-2 text-sm text-muted hover:text-foreground disabled:opacity-60"
           >
-            {busy ? "Uploading…" : `+ ${label}`}
+            {uploading ? "Uploading…" : `+ ${label}`}
           </button>
         </>
       )}

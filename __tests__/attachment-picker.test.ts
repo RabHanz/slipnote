@@ -29,6 +29,8 @@ function render(props: Props) {
 function all(node: ReactNode, match: (el: ReactElement<Record<string, unknown>>) => boolean): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap((n) => all(n, match));
   if (!isValidElement<Record<string, unknown>>(node)) return [];
+  // Expand our own components the way React would, so the search sees what they render.
+  if (typeof node.type === "function") return all((node.type as (p: unknown) => ReactNode)(node.props), match);
   return [...(match(node) ? [node] : []), ...all(node.props.children as ReactNode, match)];
 }
 /** The picker's one ref (its hidden file input), wherever it sits among the hooks. */
@@ -126,5 +128,10 @@ describe("the attachment picker", () => {
     fetchMock.mockResolvedValue({ json: async () => ({ success: true, data: image }) });
     const { during } = await pick({ value: [], onChange: vi.fn() }, new File(["x"], "a.png"));
     expect(renderToStaticMarkup(during)).not.toContain("text-error");
+  });
+
+  it("empties the chooser after a refused file too, so picking it again still counts", async () => {
+    const { ref } = await pick({ value: [], onChange: vi.fn() }, new File(["x"], "notes.txt"));
+    expect(ref.current.value).toBe("");
   });
 });

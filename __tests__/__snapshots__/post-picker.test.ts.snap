@@ -1,0 +1,31 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`post picker > filters by caption and reveals the grid in batches 1`] = `"<div class="space-y-2"><div class="flex items-center justify-between gap-2"><input placeholder="Search your posts by caption…" class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none" value="pizza"/><span class="shrink-0 text-xs text-muted">130</span></div><p class="py-6 text-center text-sm text-muted">No posts match “pizza”</p></div>"`;
+
+exports[`post picker > renders the grid: selected, used, playing reel, no image, and a used post that is selected 1`] = `
+"<div class="space-y-2"><div class="flex items-center justify-between gap-2"><input placeholder="Search your posts by caption…" class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none" value=""/><span class="shrink-0 text-xs text-muted">6</span></div><p class="flex items-center gap-1.5 px-1 text-[11px] text-muted"><span class="inline-block h-2.5 w-2.5 rounded-sm border border-warning/50"></span>Already used</p><div class="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-64 auto-rows-min content-start overflow-y-auto p-1"><button type="button" aria-pressed="true" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-accent
+            "><img src="https://cdn/p1.jpg" alt="Caption number 1" loading="lazy" decoding="async" class="w-full h-full object-cover "/><span class="absolute bottom-0 inset-x-0 bg-accent text-white text-xs py-1">Selected</span></button><button type="button" aria-pressed="false" title="Already used by &quot;Fridge sheet&quot;" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-warning/40 hover:border-warning/60
+            "><img src="https://cdn/p2.jpg" alt="Caption number 2" loading="lazy" decoding="async" class="w-full h-full object-cover opacity-75"/></button><button type="button" aria-pressed="false" title="Already used by &quot;Reel deal&quot;" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-warning/40 hover:border-warning/60
+            "><img src="https://cdn/t3.jpg" alt="Caption number 3" loading="lazy" decoding="async" class="w-full h-full object-cover opacity-75"/><video src="https://cdn/v3.mp4" poster="https://cdn/t3.jpg" autoPlay="" muted="" loop="" playsInline="" preload="none" class="absolute inset-0 h-full w-full object-cover opacity-60"></video></button><button type="button" aria-pressed="false" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-border hover:border-border-hover
+            "><div class="w-full h-full bg-surface flex items-center justify-center"><span class="text-xs text-muted">No image</span></div></button><button type="button" aria-pressed="false" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-border hover:border-border-hover
+            "><div class="w-full h-full bg-surface flex items-center justify-center"><span class="text-xs text-muted">No image</span></div></button><button type="button" aria-pressed="false" class="
+              relative aspect-square rounded overflow-hidden border-2
+              border-border hover:border-border-hover
+            "><img src="https://cdn/p6.jpg" alt="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" loading="lazy" decoding="async" class="w-full h-full object-cover "/></button></div></div>"
+`;
+
+exports[`post picker > says when the account has no posts 1`] = `"<div class="text-center py-8"><p class="text-sm text-muted">No posts found</p></div>"`;
+
+exports[`post picker > shows eight placeholder tiles while loading 1`] = `"<div class="grid grid-cols-3 sm:grid-cols-4 gap-2"><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div><div class="aspect-square rounded bg-surface"></div></div>"`;
+
+exports[`post picker > shows the error with a hint to connect 1`] = `"<div class="text-center py-8"><p class="text-sm text-muted">Failed to load posts</p><p class="text-xs text-zinc-500 mt-1">Connect your Instagram account first</p></div>"`;

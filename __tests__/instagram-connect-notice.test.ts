@@ -34,4 +34,10 @@ describe("Instagram connect notice", () => {
     expect(render("instagram=failed&reason=Token%20exchange%20failed%3A%20%3Cb%3E")).toMatchSnapshot();
     expect(render("instagram=failed")).toMatchSnapshot();
   });
+
+  it("ignores statuses that are only names on every object", () => {
+    for (const status of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(render(`instagram=${status}`)).toBe("");
+    }
+  });
 });

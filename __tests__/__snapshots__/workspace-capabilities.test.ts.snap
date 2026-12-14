@@ -1,0 +1,279 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`workspace capabilities > keep every name, tool, description, scope, route, flag and input schema 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Team",
+    "description": "People in this workspace with their roles, and pending invitations.",
+    "entity": false,
+    "feature": undefined,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "members.list",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/members",
+    },
+    "scope": "read",
+    "title": "Team members",
+    "tool": "list_members",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Team",
+    "description": "Email an invitation to join this workspace as an admin or member. Agents get a hold to confirm first, since it grants access.",
+    "entity": true,
+    "feature": "team_seats",
+    "hold": true,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "email": {
+          "format": "email",
+          "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string",
+        },
+        "role": {
+          "enum": [
+            "ADMIN",
+            "MEMBER",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "email",
+        "role",
+      ],
+      "type": "object",
+    },
+    "name": "members.invite",
+    "preview": true,
+    "rest": {
+      "method": "POST",
+      "path": "/members",
+    },
+    "scope": "write",
+    "title": "Invite a team member",
+    "tool": "invite_member",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Team",
+    "description": "Make a member an admin, or an admin a member.",
+    "entity": true,
+    "feature": undefined,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "memberId": {
+          "type": "string",
+        },
+        "role": {
+          "enum": [
+            "ADMIN",
+            "MEMBER",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "memberId",
+        "role",
+      ],
+      "type": "object",
+    },
+    "name": "members.update",
+    "preview": false,
+    "rest": {
+      "method": "PATCH",
+      "path": "/members/{memberId}",
+    },
+    "scope": "write",
+    "title": "Change a member's role",
+    "tool": "update_member_role",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Team",
+    "description": "Take someone out of the workspace (memberId) or withdraw an invitation (invitationId). Agents get a hold to confirm first.",
+    "entity": true,
+    "feature": undefined,
+    "hold": true,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "invitationId": {
+          "type": "string",
+        },
+        "memberId": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "members.remove",
+    "preview": true,
+    "rest": {
+      "method": "POST",
+      "path": "/members/remove",
+    },
+    "scope": "write",
+    "title": "Remove a member or invitation",
+    "tool": "remove_member",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Team",
+    "description": "Workspace values ({bot.name} in messages) and which CRM connections are set. Secrets are never returned.",
+    "entity": false,
+    "feature": undefined,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "integrations.get",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/integrations",
+    },
+    "scope": "read",
+    "title": "Integrations",
+    "tool": "get_integrations",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Team",
+    "description": "Set workspace values, the HubSpot token, or the Google Sheets connection.",
+    "entity": true,
+    "feature": undefined,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "botFields": {
+          "additionalProperties": {
+            "maxLength": 500,
+            "type": "string",
+          },
+          "propertyNames": {
+            "pattern": "^[\\w-]{1,40}$",
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "hubspotToken": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sheetsServiceAccount": {
+          "anyOf": [
+            {
+              "maxLength": 10000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sheetsSpreadsheetId": {
+          "anyOf": [
+            {
+              "pattern": "^[\\w-]{20,100}$",
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+      },
+      "type": "object",
+    },
+    "name": "integrations.update",
+    "preview": false,
+    "rest": {
+      "method": "PATCH",
+      "path": "/integrations",
+    },
+    "scope": "write",
+    "title": "Change integrations",
+    "tool": "update_integrations",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Activity",
+    "description": "Queue depth, worker health and recent errors: why a note did not go out.",
+    "entity": false,
+    "feature": undefined,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "diagnostics.get",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/diagnostics",
+    },
+    "scope": "read",
+    "title": "Health check",
+    "tool": "get_diagnostics",
+  },
+]
+`;
+
+exports[`workspace capabilities > previews an invitation 1`] = `
+{
+  "action": "Email an invitation to a@b.co to join as ADMIN",
+}
+`;

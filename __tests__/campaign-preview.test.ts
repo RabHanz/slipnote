@@ -104,10 +104,21 @@ describe("campaign preview", () => {
       if (Array.isArray(n)) return n.forEach(walk);
       const el = n as { type: unknown; props: { children?: unknown; onClick?: () => void } };
       if (el.type === "button") buttons.push(el as { props: { onClick: () => void } });
+      // Expand plain function components so the tabs are found wherever they live.
+      if (typeof el.type === "function") return walk((el.type as (p: unknown) => unknown)(el.props));
       walk(el.props?.children);
     };
     walk(tree);
     buttons.forEach((b) => b.props.onClick());
     expect(onTabChange.mock.calls).toEqual([["comments"], ["dmTrigger"]]);
   });
+
+  it("fills {USERNAME} and {Link} in any case, as the sent DM does", () => {
+    const html = render({ revealMessage: "Hi {USERNAME}, {Link}", hasLink: true, linkButtonLabel: "Shop", followUpEnabled: true, followUpMessage: "Bye {Username}" });
+    expect(html).toContain("Hi username,</p>");
+    expect(html).toContain(">Shop</p>");
+    expect(html).toContain("Bye username");
+    expect(render({ revealMessage: "Go {LINK}", linkUrl: "https://s.test/$&" })).toContain("Go https://s.test/$&");
+  });
 });
+

@@ -45,24 +45,21 @@ interface Seed {
   page?: number;
 }
 
-/** Seeds the page's state in declaration order and renders it; class-list whitespace is ignored. */
+/** Seeds useLogs' state in declaration order (rows, loading, query, accounts) and renders it; class-list whitespace is ignored. */
 function render(seed: Seed) {
   seeded.length = 0;
   seeded.push(
-    seed.logs ?? [],
-    seed.pagination ?? null,
+    { logs: seed.logs ?? [], pagination: seed.pagination ?? null },
     seed.loading ?? false,
-    seed.status ?? "ALL",
-    seed.accounts ?? [],
-    seed.account ?? "all",
-    seed.page ?? 1
+    { status: seed.status ?? "ALL", accountId: seed.account ?? "all", page: seed.page ?? 1 },
+    seed.accounts ?? []
   );
   const html = renderToStaticMarkup(createElement(LogsPage));
   return html.replace(/class="([^"]*)"/g, (_, list: string) => `class="${list.trim().split(/\s+/).join(" ")}"`);
 }
 
 /** The state before the status filter, so the filter itself starts from the link. */
-const startSeed = () => [[], null, false];
+const startSeed = () => [{ logs: [], pagination: null }, false];
 
 beforeEach(() => {
   seeded.length = 0;

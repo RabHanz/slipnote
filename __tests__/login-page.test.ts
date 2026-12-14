@@ -28,6 +28,8 @@ function findForm(node: unknown): ReactElement<{ action: (f: FormData) => Promis
   }
   const el = node as ReactElement<{ children?: unknown }>;
   if (el.type === "form") return el as ReactElement<{ action: (f: FormData) => Promise<void> }>;
+  // Expand plain function components so the form is found wherever the page puts it.
+  if (typeof el.type === "function") return findForm((el.type as (p: unknown) => unknown)(el.props));
   return findForm(el.props?.children);
 }
 

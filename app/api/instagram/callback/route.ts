@@ -1,3 +1,9 @@
+/**
+ * Where Meta's login sends the owner back. Checks the signed state and that
+ * the signed-in person may manage its workspace, trades the code for a token,
+ * then stores the Instagram account(s) and subscribes them to webhooks.
+ * Every outcome is a redirect to a page that explains it.
+ */
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
@@ -9,187 +15,134 @@ import {
   getUserInfo,
   subscribeInstagramAccountToWebhooks,
 } from "@/lib/meta/client";
-import {
-  encryptToken,
-  exchangeCodeForToken,
-  verifyOAuthState,
-} from "@/lib/meta/oauth";
+import { encryptToken, exchangeCodeForToken, verifyOAuthState } from "@/lib/meta/oauth";
 import { canManageWorkspace } from "@/lib/workspace-access";
 
+const MAX_REASON_CHARS = 200;
+
 export async function GET(request: NextRequest) {
-  const code = request.nextUrl.searchParams.get("code");
-  const error = request.nextUrl.searchParams.get("error");
-  const state = verifyOAuthState(request.nextUrl.searchParams.get("state"));
+  const query = request.nextUrl.searchParams;
   const baseUrl = getBaseUrl();
+  const redirect = (path: string) => NextResponse.redirect(`${baseUrl}${path}`);
 
-  if (error) {
-    return NextResponse.redirect(`${baseUrl}/settings?instagram=denied`);
-  }
-
-  if (!code || !state) {
-    return NextResponse.redirect(`${baseUrl}/settings?instagram=invalid`);
-  }
+  const state = verifyOAuthState(query.get("state"));
+  const code = query.get("code");
+  if (query.get("error")) return redirect("/settings?instagram=denied");
+  if (!code || !state) return redirect("/settings?instagram=invalid");
 
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.redirect(`${baseUrl}/login`);
-  }
+  const userId = session?.user?.id;
+  if (!userId) return redirect("/login");
 
-  const membership = await prisma.workspaceMember.findFirst({
-    where: {
-      workspaceId: state.workspaceId,
-      userId: session.user.id,
-    },
-  });
-
-  if (!membership || !canManageWorkspace(membership.role)) {
-    return NextResponse.redirect(`${baseUrl}/settings?instagram=forbidden`);
-  }
+  const { workspaceId } = state;
+  const membership = await prisma.workspaceMember.findFirst({ where: { workspaceId, userId } });
+  if (!membership || !canManageWorkspace(membership.role)) return redirect("/settings?instagram=forbidden");
 
   try {
-    const redirectUri = `${baseUrl}/api/instagram/callback`;
-    const { accessToken: shortLivedToken } = await exchangeCodeForToken(
-      code,
-      redirectUri
+    const { accessToken } = await exchangeCodeForToken(code, `${baseUrl}/api/instagram/callback`);
+    return redirect(
+      isUnifiedLogin()
+        ? await connectUnifiedLogin(workspaceId, accessToken)
+        : await connectInstagramLogin(workspaceId, accessToken)
     );
-
-    if (isUnifiedLogin()) {
-      const connected = await connectUnifiedLogin(
-        state.workspaceId,
-        shortLivedToken
-      );
-      return NextResponse.redirect(
-        connected.length > 0
-          ? `${baseUrl}/dashboard?connected=true&accounts=${connected.length}`
-          : `${baseUrl}/settings?instagram=no_accounts`
-      );
-    }
-
-    const { accessToken: longLivedToken, expiresIn } =
-      await getLongLivedToken(shortLivedToken);
-    const userInfo = await getUserInfo(longLivedToken);
-    // Webhooks and the messaging API key off the professional account ID
-    // (user_id), not the app-scoped `id`. Store user_id so comment webhooks
-    // can be matched back to this account. Fall back to id if user_id is
-    // ever absent.
-    const instagramId = userInfo.user_id ?? userInfo.id;
-    const connection = await canConnectInstagramAccount({
-      workspaceId: state.workspaceId,
-      instagramId,
-    });
-
-    if (!connection.allowed) {
-      return NextResponse.redirect(
-        `${baseUrl}/settings?instagram=${connection.reason}`
-      );
-    }
-
-    const encryptedToken = encryptToken(longLivedToken);
-    const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
-
-    let webhookSubscribed = false;
-    try {
-      const subscription = await subscribeInstagramAccountToWebhooks(
-        instagramId,
-        longLivedToken
-      );
-      webhookSubscribed = Boolean(subscription.success);
-    } catch (subscriptionError) {
-      console.warn(
-        "[Instagram Callback] Webhook subscription failed:",
-        subscriptionError
-      );
-    }
-
-    await prisma.instagramAccount.upsert({
-      where: { instagramId },
-      create: {
-        workspaceId: state.workspaceId,
-        instagramId,
-        username: userInfo.username,
-        name: userInfo.name,
-        accessToken: encryptedToken,
-        tokenExpiresAt,
-        webhookSubscribed,
-      },
-      update: {
-        workspaceId: state.workspaceId,
-        username: userInfo.username,
-        name: userInfo.name,
-        accessToken: encryptedToken,
-        tokenExpiresAt,
-        webhookSubscribed,
-      },
-    });
-
-    return NextResponse.redirect(`${baseUrl}/dashboard?connected=true`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
+    const reason = err instanceof Error ? err.message : "Unknown error";
     console.error("[Instagram Callback] Error:", err);
-    // The message is the only diagnostic a self-hoster gets for a failed
-    // connect, so persist it alongside the other operational events rather
-    // than leaving it in server logs they may not be able to reach.
+    // Self-hosters may not reach the server logs, so the reason is also kept as an event.
     await prisma.operationalEvent
       .create({
         data: {
           source: "SYSTEM",
           level: "ERROR",
-          workspaceId: state.workspaceId,
+          workspaceId,
           message: "Instagram connection failed",
-          payload: { reason: message },
+          payload: { reason },
         },
       })
       .catch(() => {});
-
-    return NextResponse.redirect(
-      `${baseUrl}/settings?instagram=failed&reason=${encodeURIComponent(
-        message.slice(0, 200)
-      )}`
-    );
+    return redirect(`/settings?instagram=failed&reason=${encodeURIComponent(reason.slice(0, MAX_REASON_CHARS))}`);
   }
 }
 
-/**
- * Unified Login: one Business Integration System User token covers every
- * Instagram account the person ticked during login, so each becomes its own
- * InstagramAccount row sharing that token. The token's expiry is set by the
- * configuration ("never" for ours), so tokenExpiresAt stays null and the
- * refresh cron leaves it alone. Adding another account later is just logging
- * in again with it ticked; rows already here are updated in place.
- */
-async function connectUnifiedLogin(workspaceId: string, token: string) {
-  const ids = await getAssignedInstagramAccounts(token);
-  const encryptedToken = encryptToken(token);
-  const connected: string[] = [];
+/** Instagram Login: one account, its short token traded for a long-lived one that the refresh cron renews. */
+async function connectInstagramLogin(workspaceId: string, shortLivedToken: string): Promise<string> {
+  const { accessToken: token, expiresIn } = await getLongLivedToken(shortLivedToken);
+  const info = await getUserInfo(token);
+  // Webhooks and messaging use the professional account id (user_id), not the
+  // app-scoped id, so that is what comment webhooks are matched against.
+  const instagramId = info.user_id ?? info.id;
 
-  for (const instagramId of ids) {
+  const connection = await canConnectInstagramAccount({ workspaceId, instagramId });
+  if (!connection.allowed) return `/settings?instagram=${connection.reason}`;
+
+  const encryptedToken = encryptToken(token);
+  const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
+  await saveAccount(instagramId, {
+    workspaceId,
+    username: info.username,
+    name: info.name,
+    accessToken: encryptedToken,
+    tokenExpiresAt,
+    webhookSubscribed: await subscribeToWebhooks(instagramId, token),
+  });
+  return "/dashboard?connected=true";
+}
+
+/**
+ * Unified Login: one system-user token covers every account the owner ticked
+ * during login, so each becomes its own row sharing that token. The token's
+ * life is set by the login configuration, so there is no expiry for the
+ * refresh cron to act on. Logging in again with more accounts ticked adds them;
+ * rows already here are updated. Accounts another workspace holds, or over the
+ * plan, are skipped.
+ */
+async function connectUnifiedLogin(workspaceId: string, token: string): Promise<string> {
+  const encryptedToken = encryptToken(token);
+  let connected = 0;
+
+  for (const instagramId of await getAssignedInstagramAccounts(token)) {
     const connection = await canConnectInstagramAccount({ workspaceId, instagramId });
-    if (!connection.allowed) continue; // owned by another workspace: leave it there
+    if (!connection.allowed) continue;
 
     const info = await getUserInfo(token, instagramId);
-    let webhookSubscribed = false;
-    try {
-      const subscription = await subscribeInstagramAccountToWebhooks(instagramId, token);
-      webhookSubscribed = Boolean(subscription.success);
-    } catch (subscriptionError) {
-      console.warn("[Instagram Callback] Webhook subscription failed:", subscriptionError);
-    }
-
-    const data = {
+    await saveAccount(instagramId, {
       workspaceId,
       username: info.username,
       name: info.name,
       accessToken: encryptedToken,
       tokenExpiresAt: null,
-      webhookSubscribed,
-    };
-    await prisma.instagramAccount.upsert({
-      where: { instagramId },
-      create: { ...data, instagramId },
-      update: data,
+      webhookSubscribed: await subscribeToWebhooks(instagramId, token),
     });
-    connected.push(instagramId);
+    connected++;
   }
 
-  return connected;
+  return connected > 0 ? `/dashboard?connected=true&accounts=${connected}` : "/settings?instagram=no_accounts";
+}
+
+/** A failed subscription doesn't stop the connect: the account is stored unsubscribed and can be resubscribed from Settings. */
+async function subscribeToWebhooks(instagramId: string, token: string): Promise<boolean> {
+  try {
+    const subscription = await subscribeInstagramAccountToWebhooks(instagramId, token);
+    return Boolean(subscription.success);
+  } catch (subscriptionError) {
+    console.warn("[Instagram Callback] Webhook subscription failed:", subscriptionError);
+    return false;
+  }
+}
+
+interface AccountFields {
+  workspaceId: string;
+  username: string;
+  name: string | null | undefined;
+  accessToken: string;
+  tokenExpiresAt: Date | null;
+  webhookSubscribed: boolean;
+}
+
+async function saveAccount(instagramId: string, fields: AccountFields) {
+  await prisma.instagramAccount.upsert({
+    where: { instagramId },
+    create: { ...fields, instagramId },
+    update: fields,
+  });
 }

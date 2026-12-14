@@ -1,50 +1,41 @@
 import { prisma } from "@/lib/db/client";
 import { workspaceHas } from "@/lib/entitlements";
 
+type ConnectCheck =
+  | { allowed: true; reason: null }
+  | { allowed: false; reason: "already_connected" | "plan_limit" };
+
+/**
+ * Whether this workspace may connect (or reconnect) an Instagram account:
+ * never one another workspace holds, and a second one only on a plan with
+ * multiple_accounts.
+ */
 export async function canConnectInstagramAccount({
   workspaceId,
   instagramId,
 }: {
   workspaceId: string;
   instagramId: string;
-}) {
-  const existingAccount = await prisma.instagramAccount.findUnique({
+}): Promise<ConnectCheck> {
+  const existing = await prisma.instagramAccount.findUnique({
     where: { instagramId },
     select: { workspaceId: true },
   });
-
-  if (existingAccount && existingAccount.workspaceId !== workspaceId) {
-    return {
-      allowed: false,
-      reason: "already_connected" as const,
-    };
+  if (existing) {
+    return existing.workspaceId === workspaceId
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: "already_connected" };
   }
 
-  // A new account on top of one already here needs the multiple_accounts entitlement.
-  if (!existingAccount && !(await workspaceHas(workspaceId, "multiple_accounts"))) {
-    const count = await prisma.instagramAccount.count({ where: { workspaceId } });
-    if (count > 0) return { allowed: false, reason: "plan_limit" as const };
-  }
-
-  return {
-    allowed: true,
-    reason: null,
-  };
+  if (await workspaceHas(workspaceId, "multiple_accounts")) return { allowed: true, reason: null };
+  const connected = await prisma.instagramAccount.count({ where: { workspaceId } });
+  return connected > 0 ? { allowed: false, reason: "plan_limit" } : { allowed: true, reason: null };
 }
 
-export async function getWorkspaceInstagramAccount(
-  workspaceId: string,
-  instagramAccountId?: string | null
-) {
+/** The named account if it is this workspace's; with no id (or "all"), the newest connection. */
+export async function getWorkspaceInstagramAccount(workspaceId: string, instagramAccountId?: string | null) {
   if (instagramAccountId && instagramAccountId !== "all") {
-    return prisma.instagramAccount.findFirst({
-      where: { id: instagramAccountId, workspaceId },
-    });
+    return prisma.instagramAccount.findFirst({ where: { id: instagramAccountId, workspaceId } });
   }
-
-  return prisma.instagramAccount.findFirst({
-    where: { workspaceId },
-    orderBy: { connectedAt: "desc" },
-  });
+  return prisma.instagramAccount.findFirst({ where: { workspaceId }, orderBy: { connectedAt: "desc" } });
 }
-

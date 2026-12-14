@@ -1,87 +1,60 @@
 /**
- * Minimal CSV parser for the campaign importer.
+ * The CSV reader behind the campaign import page: what a spreadsheet's
+ * "Download as CSV" produces. Quoted cells may hold commas, line breaks and
+ * doubled quotes (""); line endings may be \n, \r\n or \r.
  *
- * Handles quoted fields, commas and newlines inside quotes, and escaped
- * quotes (""). Returns one object per data row, keyed by the lowercased,
- * trimmed header names. Blank lines are skipped.
+ * Returns one record per data line, keyed by the header cells lowercased and
+ * trimmed, with every value trimmed. Blank lines are skipped wherever they
+ * are, so the header is the first line with text. A missing cell reads as "";
+ * cells past the header's width are dropped.
  */
 export function parseCsv(text: string): Record<string, string>[] {
-  const rows = parseRows(text);
-  if (rows.length === 0) return [];
+  const [header, ...lines] = splitCells(text).filter((cells) => !isBlankLine(cells));
+  if (!header) return [];
 
-  const headers = rows[0].map((h) => h.trim().toLowerCase());
-  const out: Record<string, string>[] = [];
-
-  for (let i = 1; i < rows.length; i++) {
-    const cells = rows[i];
-    // Skip a fully empty line.
-    if (cells.length === 1 && cells[0].trim() === "") continue;
-
-    const record: Record<string, string> = {};
-    headers.forEach((header, index) => {
-      record[header] = (cells[index] ?? "").trim();
-    });
-    out.push(record);
-  }
-
-  return out;
+  const columns = header.map((name) => name.trim().toLowerCase());
+  return lines.map((cells) => Object.fromEntries(columns.map((column, i) => [column, (cells[i] ?? "").trim()])));
 }
 
-function parseRows(text: string): string[][] {
-  const rows: string[][] = [];
-  let field = "";
-  let row: string[] = [];
-  let inQuotes = false;
+/** A line with nothing on it but spaces (a line of commas still counts as a row). */
+const isBlankLine = (cells: string[]) => cells.length === 1 && cells[0].trim() === "";
 
-  const normalized = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+/** The text as lines of raw cells, honouring quotes. */
+function splitCells(text: string): string[][] {
+  const lines: string[][] = [];
+  let line: string[] = [];
+  let cell = "";
+  let quoted = false;
 
-  for (let i = 0; i < normalized.length; i++) {
-    const char = normalized[i];
+  const endCell = () => {
+    line.push(cell);
+    cell = "";
+  };
+  const endLine = () => {
+    endCell();
+    lines.push(line);
+    line = [];
+  };
 
-    if (inQuotes) {
-      if (char === '"') {
-        if (normalized[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += char;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      inQuotes = true;
+  const source = text.replace(/\r\n?/g, "\n");
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (quoted) {
+      if (char !== '"') cell += char;
+      else if (source[i + 1] === '"') cell += source[++i]; // "" is one literal quote
+      else quoted = false;
+    } else if (char === '"') {
+      quoted = true; // a quote opens anywhere in a cell, as spreadsheets accept
     } else if (char === ",") {
-      row.push(field);
-      field = "";
+      endCell();
     } else if (char === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
+      endLine();
     } else {
-      field += char;
+      cell += char;
     }
   }
+  // The last line, when the text doesn't end with a line break.
+  if (cell !== "" || line.length > 0) endLine();
 
-  // Flush the last field and row if the file did not end with a newline.
-  if (field !== "" || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-
-  return rows;
-}
-
-/**
- * Pull the shortcode out of an Instagram post or reel URL so a pasted link
- * can be matched against a media item's permalink. Returns null if the value
- * does not look like an Instagram post URL.
- */
-export function instagramShortcode(value: string): string | null {
-  const match = value.match(/instagram\.com\/(?:reels?|p|tv)\/([A-Za-z0-9_-]+)/i);
-  return match ? match[1] : null;
+  return lines;
 }

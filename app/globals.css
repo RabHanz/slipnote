@@ -1,11 +1,19 @@
 @import "tailwindcss";
 
-/* Slipnote design system: paper, ink, one vermilion.
-   Warm paper ground with a faint ruled grid, ink type, and a single accent
-   that marks what moved (sent, live, the primary action). No gradients, glass
-   or glow. Display is Instrument Serif italic; labels are IBM Plex Mono. */
+/*
+ * Slipnote's look: paper, ink and one vermilion.
+ *
+ * A warm paper ground ruled with a faint grid, ink-coloured type, and a single
+ * accent for what moved (sent, live, the main action). No gradients, glass or
+ * glow. Titles are Instrument Serif; labels are IBM Plex Mono.
+ *
+ * The rules below sit outside Tailwind's layers on purpose, so they win over
+ * utilities: headings stay in the serif at its one weight, and phone-sized
+ * fields stay at 16px whatever text size a class asks for.
+ */
 
 @theme inline {
+  /* Paper and ink */
   --color-background: #f1ece2;
   --color-foreground: #1b1a17;
   --color-surface: #faf7f1;
@@ -13,15 +21,20 @@
   --color-border: #dcd4c4;
   --color-border-hover: #c6bca8;
   --color-muted: #6a6458;
+  /* The one accent */
   --color-accent: #d5431f;
   --color-accent-hover: #b5361a;
+  /* States */
   --color-success: #2f6b3f;
   --color-error: #b42318;
   --color-warning: #9a5b0c;
+  /* Type, from the fonts app/layout.tsx loads */
   --font-sans: var(--font-plex-sans), system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --font-display: var(--font-instrument), Georgia, serif;
 }
+
+/* ── Page ────────────────────────────────────────────────────────────────── */
 
 html {
   color-scheme: light;
@@ -29,7 +42,7 @@ html {
 
 body {
   background-color: var(--color-background);
-  /* The paper grid: 24px ruling, faint enough to read as texture. */
+  /* The paper's 24px ruling: faint enough to read as texture, not lines. */
   background-image:
     linear-gradient(to right, rgb(27 26 23 / 0.045) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(27 26 23 / 0.045) 1px, transparent 1px);
@@ -38,7 +51,6 @@ body {
   font-family: var(--font-sans);
 }
 
-/* Page and section titles set in the display serif. */
 h1,
 h2 {
   font-family: var(--font-display);
@@ -46,36 +58,27 @@ h2 {
   letter-spacing: -0.01em;
 }
 
-/* Small uppercase mono label, used for stat labels, nav and section kickers. */
-.label-mono {
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-}
-
 ::selection {
   background: rgb(213 67 31 / 0.18);
 }
 
-/* Focus ring — visible, for keyboard users. */
+/* ── Focus and fields ────────────────────────────────────────────────────── */
+
+/* A ring keyboard users can see. */
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-/* Form fields already have a border, so keep the focus ring hugging the
-   field instead of bleeding up toward the label above it. */
+/* Fields have their own border, so the ring hugs them instead of reaching the label above. */
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline-offset: 1px;
 }
 
-/* iOS Safari zooms the whole page in when a focused field's text is under 16px,
-   and never zooms back out. Fields are text-sm (14px) throughout, so raise them
-   to 16px on phones and leave the desktop sizing alone. */
+/* iOS Safari zooms in on a focused field under 16px and never zooms back.
+   Fields are 14px everywhere, so phones get 16px; desktop is unchanged. */
 @media (max-width: 640px) {
   input,
   textarea,
@@ -84,30 +87,24 @@ select:focus-visible {
   }
 }
 
-/* Panel — flat container. Replaces .glass / .glass-strong. */
+/* ── Shared pieces ───────────────────────────────────────────────────────── */
+
+/* The small uppercase mono label: stat labels, navigation, section kickers. */
+.label-mono {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* A flat container on the paper. */
 .panel {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
 }
 
-/* Kept as no-op aliases so existing markup degrades to plain surfaces
-   instead of breaking. Prefer .panel in new code. */
-.glass,
-.glass-strong {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
-
-.gradient-mesh {
-  background: none;
-}
-
-.animate-fade-in,
-.animate-slide-in,
-.animate-pulse-glow,
-.stagger > * {
-  animation: none;
-}
+/* ── Motion ──────────────────────────────────────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
   *,

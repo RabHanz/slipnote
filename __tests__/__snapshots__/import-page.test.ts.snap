@@ -1,0 +1,35 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`import campaigns page > fills the sample and imports it 1`] = `
+[
+  {
+    "dmMessage": "here's the guide: {link}",
+    "keywords": [
+      "GUIDE",
+    ],
+    "name": "",
+    "openingDmButtonLabel": "send it",
+    "openingDmMessage": "hey! tap below and I'll send it",
+    "publicReply": "sent! check your DMs",
+    "trackedUrl": "https://yourstore.com/guide",
+  },
+  {
+    "dmMessage": "grab it here: {link}",
+    "keywords": [
+      "LINK",
+      "SHOP",
+    ],
+    "name": "",
+    "openingDmButtonLabel": "",
+    "openingDmMessage": "",
+    "publicReply": "sent you a DM",
+    "trackedUrl": "",
+  },
+]
+`;
+
+exports[`import campaigns page > renders the form with an account picker when there are several accounts 1`] = `
+"<div class="max-w-2xl mx-auto space-y-6"><div><h1 class="text-lg font-semibold">Import campaigns</h1><p class="text-sm text-muted mt-1">Paste a CSV with one row per campaign. Each row opens in the builder prefilled and editable, so you can review it and pick the reel before saving. Required columns are <code class="text-accent">keywords</code> and <code class="text-accent">dm_message</code>. Optional: <code class="text-accent">name</code>, <code class="text-accent">public_reply</code>, <code class="text-accent">tracked_url</code>, <code class="text-accent">opening_dm</code>, <code class="text-accent">opening_dm_button</code>. Keywords go in one cell, separated by commas. Use <code class="text-accent">{link}</code> in the message to insert the tracked link.</p></div><div class="space-y-2"><p class="block text-sm font-medium text-foreground">Instagram account</p><account-select value="a1" label="Account"></account-select></div><div class="space-y-2"><label htmlFor="import-csv" class="block text-sm font-medium text-foreground">CSV</label><textarea id="import-csv" value="" placeholder="keywords,dm_message,public_reply,tracked_url,opening_dm,opening_dm_button
+"GUIDE","here's the guide: {link}","sent! check your DMs","https://yourstore.com/guide","hey! tap below and I'll send it","send it"
+"LINK,SHOP","grab it here: {link}","sent you a DM",,," rows="10" class="w-full px-4 py-3 rounded bg-surface border border-border text-sm font-mono text-foreground placeholder:text-zinc-600 focus:border-accent/40 focus:outline-none resize-y"></textarea><button type="button" class="text-xs text-muted hover:text-foreground">Fill with a sample</button></div><div class="flex items-center gap-4"><button class="px-5 py-2 rounded bg-accent text-sm font-medium text-white hover:bg-accent-hover">Review and import</button><button class="px-5 py-2 rounded text-sm text-muted hover:text-foreground border border-border">Cancel</button></div></div>"
+`;

@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`AccountSelect > renders with All accounts by default 1`] = `"<label class="flex flex-col gap-2 text-sm"><span class="text-xs font-semibold uppercase tracking-wide text-zinc-500">Instagram account</span><select class="min-w-52 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40"><option value="all">All accounts</option><option value="a1">@shop</option><option value="a2" selected="">@studio</option></select></label>"`;

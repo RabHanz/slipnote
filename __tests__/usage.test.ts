@@ -131,3 +131,104 @@ describe("releaseWorkspaceDMReservation", () => {
     });
   });
 });
+
+describe("usage pins", () => {
+  const periodStart = new Date(2026, 4, 1);
+  const monthStart = new Date(2026, 4, 1);
+
+  it("starts a new month inside the same transaction before reading", async () => {
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
+    mockTx.workspace.findUnique.mockResolvedValueOnce({ usagePeriodStart: periodStart, dmsSentThisPeriod: 0 });
+
+    await reserveWorkspaceDMSend("ws");
+
+    expect(mockPrisma.$transaction).toHaveBeenCalledOnce();
+    expect(mockTx.workspace.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: "ws", usagePeriodStart: { lt: monthStart } },
+      data: { usagePeriodStart: monthStart, dmsSentThisPeriod: 0 },
+    });
+    expect(mockTx.workspace.findUnique).toHaveBeenCalledWith({
+      where: { id: "ws" },
+      select: { usagePeriodStart: true, dmsSentThisPeriod: true },
+    });
+    expect(mockTx.workspace.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTx.workspace.findUnique.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("refuses a missing workspace with an empty result", async () => {
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 });
+    mockTx.workspace.findUnique.mockResolvedValueOnce(null);
+
+    expect(await reserveWorkspaceDMSend("ws")).toEqual({
+      allowed: false, reserved: false, remaining: 0, limit: 0, periodStart: null,
+    });
+    expect(mockTx.workspace.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses at the limit with the stored period", async () => {
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 });
+    mockTx.workspace.findUnique.mockResolvedValueOnce({ usagePeriodStart: periodStart, dmsSentThisPeriod: LIMIT + 5 });
+
+    expect(await reserveWorkspaceDMSend("ws")).toEqual({
+      allowed: false, reserved: false, remaining: 0, limit: LIMIT, periodStart,
+    });
+  });
+
+  it("reports the re-read count and period when a race loses the slot", async () => {
+    const later = new Date(2026, 4, 2);
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 0 });
+    mockTx.workspace.findUnique
+      .mockResolvedValueOnce({ usagePeriodStart: periodStart, dmsSentThisPeriod: 7 })
+      .mockResolvedValueOnce({ usagePeriodStart: later, dmsSentThisPeriod: 9 });
+
+    expect(await reserveWorkspaceDMSend("ws")).toEqual({
+      allowed: false, reserved: false, remaining: LIMIT - 9, limit: LIMIT, periodStart: later,
+    });
+    expect(mockTx.workspace.findUnique).toHaveBeenNthCalledWith(2, {
+      where: { id: "ws" },
+      select: { dmsSentThisPeriod: true, usagePeriodStart: true },
+    });
+  });
+
+  it("falls back to no room and the first period when the re-read finds nothing", async () => {
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 0 });
+    mockTx.workspace.findUnique
+      .mockResolvedValueOnce({ usagePeriodStart: periodStart, dmsSentThisPeriod: 7 })
+      .mockResolvedValueOnce(null);
+
+    expect(await reserveWorkspaceDMSend("ws")).toEqual({
+      allowed: false, reserved: false, remaining: 0, limit: LIMIT, periodStart,
+    });
+  });
+
+  it("counts the last slot as zero remaining", async () => {
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    mockTx.workspace.findUnique.mockResolvedValueOnce({ usagePeriodStart: periodStart, dmsSentThisPeriod: LIMIT - 1 });
+
+    expect(await reserveWorkspaceDMSend("ws")).toEqual({
+      allowed: true, reserved: true, remaining: 0, limit: LIMIT, periodStart,
+    });
+  });
+
+  it("releases nothing without a period", async () => {
+    expect(await releaseWorkspaceDMReservation("ws", null)).toEqual({ count: 0 });
+    expect(mockPrisma.workspace.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("returns the release's update result", async () => {
+    mockPrisma.workspace.updateMany.mockResolvedValueOnce({ count: 1 });
+    expect(await releaseWorkspaceDMReservation("ws", periodStart)).toEqual({ count: 1 });
+  });
+
+  it("uses the server's local month start", async () => {
+    vi.setSystemTime(new Date(2026, 0, 1, 0, 0, 1));
+    mockTx.workspace.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    mockTx.workspace.findUnique.mockResolvedValueOnce({ usagePeriodStart: new Date(2026, 0, 1), dmsSentThisPeriod: 0 });
+
+    await reserveWorkspaceDMSend("ws");
+
+    expect(mockTx.workspace.updateMany.mock.calls[0][0].where.usagePeriodStart).toEqual({ lt: new Date(2026, 0, 1) });
+    expect(mockTx.workspace.updateMany.mock.calls[1][0].where.usagePeriodStart).toEqual({ gte: new Date(2026, 0, 1) });
+  });
+});

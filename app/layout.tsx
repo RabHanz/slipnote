@@ -1,31 +1,27 @@
-import { brand } from "@/lib/brand";
 import type { Metadata, Viewport } from "next";
+import { IBM_Plex_Mono, IBM_Plex_Sans, Instrument_Serif } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { PwaRuntime } from "@/components/pwa";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Instrument_Serif } from "next/font/google";
+import { brand } from "@/lib/brand";
 import "./globals.css";
 
+// Each font is exposed as a CSS variable that globals.css maps to the theme.
 const display = Instrument_Serif({
   weight: "400",
   style: ["normal", "italic"],
   subsets: ["latin"],
   variable: "--font-instrument",
 });
-const sans = IBM_Plex_Sans({
-  weight: ["400", "500", "600"],
-  subsets: ["latin"],
-  variable: "--font-plex-sans",
-});
-const mono = IBM_Plex_Mono({
-  weight: ["400", "500"],
-  subsets: ["latin"],
-  variable: "--font-plex-mono",
-});
+const sans = IBM_Plex_Sans({ weight: ["400", "500", "600"], subsets: ["latin"], variable: "--font-plex-sans" });
+const mono = IBM_Plex_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--font-plex-mono" });
+
+// The browser can offer install before React hydrates; keep that one event for the install card.
+const CATCH_INSTALL_PROMPT =
+  "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__slipnoteInstall=e;dispatchEvent(new Event('slipnote-install'))})";
 
 export const metadata: Metadata = {
-  title: "Slipnote",
-  description:
-    "Instagram comments, DMs and stories answered for you, on your own accounts.",
+  title: brand.name,
+  description: "Instagram comments, DMs and stories answered for you, on your own accounts.",
   keywords: [
     "instagram automation",
     "comment to DM",
@@ -34,16 +30,9 @@ export const metadata: Metadata = {
     "manychat alternative",
   ],
   manifest: "/manifest.webmanifest",
-  appleWebApp: {
-    capable: true,
-    title: "Slipnote",
-    statusBarStyle: "default",
-  },
+  appleWebApp: { capable: true, title: brand.name, statusBarStyle: "default" },
   icons: {
-    icon: [
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
-    ],
+    icon: [192, 512].map((size) => ({ url: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
     apple: "/apple-touch-icon.png",
   },
 };
@@ -52,26 +41,16 @@ export const viewport: Viewport = {
   themeColor: brand.paper,
   width: "device-width",
   initialScale: 1,
-  // Installed on iOS the app owns the full screen, notch included; the safe
-  // area insets below keep content clear of the system UI.
+  // Installed on iOS the app owns the full screen, notch included; the body's
+  // safe-area padding keeps content clear of the system UI.
   viewportFit: "cover",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className={`h-full ${display.variable} ${sans.variable} ${mono.variable}`}>
       <head>
-        {/* The browser can offer install before React hydrates; keep that one event for the install card. */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html:
-              "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__slipnoteInstall=e;dispatchEvent(new Event('slipnote-install'))})",
-          }}
-        />
+        <script dangerouslySetInnerHTML={{ __html: CATCH_INSTALL_PROMPT }} />
       </head>
       <body
         className="min-h-full bg-background text-foreground font-sans antialiased"

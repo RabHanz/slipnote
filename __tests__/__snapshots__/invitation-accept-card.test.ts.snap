@@ -1,0 +1,5 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`invitation accept card > accepts and goes to the dashboard 1`] = `"<div class="space-y-3"><button type="button" class="inline-flex items-center justify-center rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50">Accept invitation</button><p class="text-xs text-muted">Use the magic link account for sam@x.test.</p></div>"`;
+
+exports[`invitation accept card > links a signed-out person to sign in 1`] = `"<a href="/login" class="inline-flex items-center justify-center rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover">Sign in to accept</a>"`;

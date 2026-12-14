@@ -23,29 +23,39 @@ export interface ThreadResponse {
   assignedToUserId: string | null;
 }
 
+interface ConversationUpdate {
+  instagramAccountId?: string;
+  contactId?: string;
+  contactUsername?: string | null;
+  paused?: boolean;
+  assignedToUserId?: string | null;
+}
 
-// Message history for a single conversation (20 most recent, chronological).
+const fail = (error: string, status: number) => json({ success: false, error }, { status });
+const NOT_CONNECTED = "Instagram account not connected.";
+
+/** The person's inbox settings; defaults when there is no contact (yet). */
+async function contactSettings(instagramAccountId: string, igsid: string | null) {
+  const contact = igsid
+    ? await prisma.contact.findUnique({
+        where: { instagramAccountId_igsid: { instagramAccountId, igsid } },
+        select: { automationPaused: true, assignedToUserId: true },
+      })
+    : null;
+  return {
+    automationPaused: contact?.automationPaused ?? false,
+    assignedToUserId: contact?.assignedToUserId ?? null,
+  };
+}
+
+/** Message history for one conversation (the 20 most recent), oldest first. */
 export async function GET(ctx: CapabilityContext, input: Input) {
-  const workspaceId = ctx.workspaceId;
-
-  const { id: conversationId } = input;
-
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    (input["instagramAccountId"] ?? null)
-  );
-  if (!account) {
-    return json(
-      { success: false, error: "Instagram account not connected." },
-      { status: 400 }
-    );
-  }
+  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, input.instagramAccountId ?? null);
+  if (!account) return fail(NOT_CONNECTED, 400);
 
   try {
-    const accessToken = decryptToken(account.accessToken);
-    const raw = await getConversationMessages(accessToken, conversationId);
-
-    // The API returns newest-first; reverse to read top-to-bottom.
+    const raw = await getConversationMessages(decryptToken(account.accessToken), input.id);
+    // Meta answers newest first.
     const messages: ThreadMessage[] = raw
       .map((m) => ({
         id: m.id,
@@ -56,91 +66,42 @@ export async function GET(ctx: CapabilityContext, input: Input) {
       }))
       .reverse();
 
-    const contactId = (input["contactId"] ?? null);
-    const contact = contactId
-      ? await prisma.contact.findUnique({
-          where: {
-            instagramAccountId_igsid: {
-              instagramAccountId: account.id,
-              igsid: contactId,
-            },
-          },
-          select: { automationPaused: true, assignedToUserId: true },
-        })
-      : null;
-
     const data: ThreadResponse = {
       messages,
       window: windowFromMessages(messages),
-      automationPaused: contact?.automationPaused ?? false,
-      assignedToUserId: contact?.assignedToUserId ?? null,
+      ...(await contactSettings(account.id, input.contactId ?? null)),
     };
     return json({ success: true, data });
   } catch (err) {
     console.error("[Conversation Messages] Error:", err);
-    const message =
-      err instanceof MetaApiError ? err.message : "Failed to load messages";
-    return json({ success: false, error: message }, { status: 500 });
+    return fail(err instanceof MetaApiError ? err.message : "Failed to load messages", 500);
   }
 }
 
-// Pause or resume automations for the person in this conversation.
+/** Pause or resume automations for the person, or assign the thread to a teammate. */
 export async function PATCH(ctx: CapabilityContext, input: Input) {
-  const workspaceId = ctx.workspaceId;
-
-  let body: {
-    instagramAccountId?: string;
-    contactId?: string;
-    contactUsername?: string | null;
-    paused?: boolean;
-    assignedToUserId?: string | null;
-  };
-  try {
-    body = input;
-  } catch {
-    return json(
-      { success: false, error: "Invalid request body" },
-      { status: 400 }
-    );
-  }
+  const body: ConversationUpdate = input;
   const assigning = body.assignedToUserId !== undefined;
   if (!body.contactId || (typeof body.paused !== "boolean" && !assigning)) {
-    return json(
-      { success: false, error: "A person and an on/off choice are required." },
-      { status: 400 }
-    );
+    return fail("A person and an on/off choice are required.", 400);
   }
 
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    body.instagramAccountId ?? null
-  );
-  if (!account) {
-    return json(
-      { success: false, error: "Instagram account not connected." },
-      { status: 400 }
-    );
-  }
+  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, body.instagramAccountId ?? null);
+  if (!account) return fail(NOT_CONNECTED, 400);
 
+  // An assignment wins when both are sent.
   if (assigning) {
     const assigned = await assignContact(
-      workspaceId,
+      ctx.workspaceId,
       account.id,
       body.contactId,
       body.assignedToUserId ?? null,
       body.contactUsername
     );
-    if (!assigned) {
-      return json({ success: false, error: "That person is not in this workspace." }, { status: 400 });
-    }
+    if (!assigned) return fail("That person is not in this workspace.", 400);
     return json({ success: true, data: assigned });
   }
 
-  const result = await setAutomationPaused(
-    account.id,
-    body.contactId,
-    body.paused as boolean,
-    body.contactUsername
-  );
+  const result = await setAutomationPaused(account.id, body.contactId, body.paused as boolean, body.contactUsername);
   return json({ success: true, data: result });
 }

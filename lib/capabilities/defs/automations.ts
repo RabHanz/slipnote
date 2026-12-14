@@ -1,13 +1,39 @@
-import { z } from "zod";
+import * as z from "zod";
 import { prisma } from "@/lib/db/client";
 import { canManageWorkspace } from "@/lib/workspace-access";
-import { CapabilityError, DESTRUCTIVE, READ, UPDATE, WRITE, defineCapability, entityById, json, q } from "../core";
+import { CapabilityError, DESTRUCTIVE, READ, UPDATE, WRITE, defineCapability, entityById, json, q, type CapabilityContext } from "../core";
 import * as automations from "../handlers/automations";
 import * as draft from "../handlers/automations-draft";
 import * as importer from "../handlers/automations-import";
 import { provenanceFor } from "../provenance";
 
-const id = z.object({ id: z.string().min(1).describe("Campaign id from list_automations") });
+/** Keyword campaigns: read, made, changed, deleted for 30 days and brought back. */
+
+const byId = z.object({ id: z.string().min(1).describe("Campaign id from list_automations") });
+
+/** How long a deleted campaign can be restored before it is purged. */
+const RESTORE_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+type CampaignRow = { id: string; name: string; keywords: string[]; isActive: boolean };
+
+/** Each row with who last changed it (a person, or an agent and its reason), null when nobody has. */
+async function withProvenance<T extends { id: string }>(workspaceId: string, rows: T[]) {
+  const labels = await provenanceFor(workspaceId, "automation", rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, provenance: labels.get(row.id) ?? null }));
+}
+
+/** Whether a campaign's name or one of its keywords contains the text, ignoring case. */
+function mentions(campaign: CampaignRow, text: string) {
+  return campaign.name.toLowerCase().includes(text) || campaign.keywords.some((keyword) => keyword.toLowerCase().includes(text));
+}
+
+/** The workspace's campaigns as the campaigns handler lists them; its own reply when that isn't a plain list. */
+async function listed(ctx: CapabilityContext, input: Record<string, unknown>) {
+  const result = await automations.GET(ctx, input);
+  if (result.kind !== "json" || result.status !== 200) return { refused: result };
+  return { body: result.body as { success: boolean; data: CampaignRow[] } };
+}
 
 export const automationCapabilities = [
   defineCapability({
@@ -26,17 +52,13 @@ export const automationCapabilities = [
     }),
     annotations: READ,
     handler: async (ctx, input) => {
-      const result = await automations.GET(ctx, input);
-      if (result.kind !== "json" || result.status !== 200) return result;
-      const body = result.body as { success: boolean; data: Array<{ id: string; name: string; keywords: string[]; isActive: boolean }> };
-      const needle = input.q?.trim().toLowerCase();
-      const rows = body.data.filter(
-        (a) =>
-          (!needle || a.name.toLowerCase().includes(needle) || a.keywords.some((k) => k.toLowerCase().includes(needle))) &&
-          (input.active === undefined || String(a.isActive) === input.active)
+      const { refused, body } = await listed(ctx, input);
+      if (refused) return refused;
+      const text = input.q?.trim().toLowerCase();
+      const matching = body.data.filter(
+        (campaign) => (!text || mentions(campaign, text)) && (input.active === undefined || String(campaign.isActive) === input.active)
       );
-      const labels = await provenanceFor(ctx.workspaceId, "automation", rows.map((r) => r.id));
-      return json({ ...body, data: rows.map((r) => ({ ...r, provenance: labels.get(r.id) ?? null })) });
+      return json({ ...body, data: await withProvenance(ctx.workspaceId, matching) });
     },
   }),
   defineCapability({
@@ -47,15 +69,15 @@ export const automationCapabilities = [
     description: "One campaign with all its settings, counts and who last changed it (person or agent, with the reason).",
     scope: "read",
     rest: { method: "GET", path: "/automations/{id}" },
-    input: id,
+    input: byId,
     annotations: READ,
-    handler: async (ctx, input) => {
-      const result = await automations.GET(ctx, {});
-      if (result.kind !== "json" || result.status !== 200) return result;
-      const row = (result.body as { data: Array<{ id: string }> }).data.find((a) => a.id === input.id);
-      if (!row) return json({ success: false, error: "Campaign not found" }, { status: 404 });
-      const labels = await provenanceFor(ctx.workspaceId, "automation", [row.id]);
-      return json({ success: true, data: { ...row, provenance: labels.get(row.id) ?? null } });
+    handler: async (ctx, { id }) => {
+      const { refused, body } = await listed(ctx, {});
+      if (refused) return refused;
+      const campaign = body.data.find((row) => row.id === id);
+      if (!campaign) return json({ success: false, error: "Campaign not found" }, { status: 404 });
+      const [withLabel] = await withProvenance(ctx.workspaceId, [campaign]);
+      return json({ success: true, data: withLabel });
     },
   }),
   defineCapability({
@@ -94,19 +116,20 @@ export const automationCapabilities = [
       "Moves a campaign to Recently deleted: it stops at once and can be restored for 30 days (restore_automation). Agents get a hold to confirm first.",
     scope: "write",
     rest: { method: "DELETE", path: "/automations/{id}" },
-    input: id,
+    input: byId,
     annotations: DESTRUCTIVE,
     hold: true,
     entity: entityById("automation"),
-    preview: async (ctx, input) => {
-      const row = await prisma.automation.findFirst({
-        where: { id: input.id, workspaceId: ctx.workspaceId, deletedAt: null },
+    preview: async (ctx, { id }) => {
+      const campaign = await prisma.automation.findFirst({
+        where: { id, workspaceId: ctx.workspaceId, deletedAt: null },
         select: { id: true, name: true, keywords: true, isActive: true, _count: { select: { dmLogs: true } } },
       });
-      if (!row) throw new CapabilityError("not_found", "Campaign not found");
+      if (!campaign) throw new CapabilityError("not_found", "Campaign not found");
+      const { name, keywords, isActive, _count } = campaign;
       return {
         action: "Move this campaign to Recently deleted (restorable for 30 days)",
-        campaign: { id: row.id, name: row.name, keywords: row.keywords, active: row.isActive, notes_sent: row._count.dmLogs },
+        campaign: { id: campaign.id, name, keywords, active: isActive, notes_sent: _count.dmLogs },
       };
     },
     handler: automations.DELETE,
@@ -119,20 +142,20 @@ export const automationCapabilities = [
     description: "Bring back a campaign from Recently deleted. It comes back paused; resume it with update_automation.",
     scope: "write",
     rest: { method: "POST", path: "/automations/{id}/restore" },
-    input: id,
+    input: byId,
     annotations: UPDATE,
     entity: entityById("automation"),
-    handler: async (ctx, input) => {
+    handler: async (ctx, { id }) => {
       if (!canManageWorkspace(ctx.role)) {
         return json({ success: false, error: "Only owners and admins can restore campaigns" }, { status: 403 });
       }
-      const row = await prisma.automation.findFirst({
-        where: { id: input.id, workspaceId: ctx.workspaceId, deletedAt: { not: null } },
+      const deleted = await prisma.automation.findFirst({
+        where: { id, workspaceId: ctx.workspaceId, deletedAt: { not: null } },
         select: { id: true },
       });
-      if (!row) return json({ success: false, error: "No deleted campaign with that id" }, { status: 404 });
-      await prisma.automation.update({ where: { id: row.id }, data: { deletedAt: null } });
-      return json({ success: true, data: { id: row.id, restored: true, isActive: false } });
+      if (!deleted) return json({ success: false, error: "No deleted campaign with that id" }, { status: 404 });
+      await prisma.automation.update({ where: { id: deleted.id }, data: { deletedAt: null } });
+      return json({ success: true, data: { id: deleted.id, restored: true, isActive: false } });
     },
   }),
   defineCapability({
@@ -146,20 +169,13 @@ export const automationCapabilities = [
     input: z.object({}),
     annotations: READ,
     handler: async (ctx) => {
-      const rows = await prisma.automation.findMany({
+      const deleted = await prisma.automation.findMany({
         where: { workspaceId: ctx.workspaceId, deletedAt: { not: null } },
         select: { id: true, name: true, keywords: true, deletedAt: true },
         orderBy: { deletedAt: "desc" },
       });
-      const labels = await provenanceFor(ctx.workspaceId, "automation", rows.map((r) => r.id));
-      return json({
-        success: true,
-        data: rows.map((r) => ({
-          ...r,
-          purgeAt: new Date(r.deletedAt!.getTime() + 30 * 86_400_000),
-          provenance: labels.get(r.id) ?? null,
-        })),
-      });
+      const withPurgeDate = deleted.map((row) => ({ ...row, purgeAt: new Date(row.deletedAt!.getTime() + RESTORE_DAYS * DAY_MS) }));
+      return json({ success: true, data: await withProvenance(ctx.workspaceId, withPurgeDate) });
     },
   }),
   defineCapability({

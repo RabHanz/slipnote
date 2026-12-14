@@ -9,13 +9,14 @@
  * rule), and only the page and its plain child components are expanded; mock
  * any child that should stay a black box.
  *
- * shortcut: no concurrent rendering, context or portals; add them when a page needs them.
+ * shortcut: no concurrent rendering, context, portals or real suspending; add them when a page needs them.
  */
 
 type Props = Record<string, unknown> & { children?: unknown };
 export type Node = string | { tag: string; props: Props; children: Node[] };
 
 const FRAGMENT = Symbol.for("react.fragment");
+const SUSPENSE = Symbol.for("react.suspense");
 const sameDeps = (a?: unknown[], b?: unknown[]) =>
   !!a && !!b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 
@@ -107,7 +108,8 @@ function expand(node: unknown): Node[] {
   if (typeof node === "string" || typeof node === "number") return [String(node)];
   if (Array.isArray(node)) return node.flatMap(expand);
   const el = node as { type: unknown; props: Props };
-  if (el.type === FRAGMENT) return expand(el.props.children);
+  // Nothing suspends here, so a Suspense boundary just shows its children.
+  if (el.type === FRAGMENT || el.type === SUSPENSE) return expand(el.props.children);
   if (typeof el.type === "function") return expand((el.type as (p: Props) => unknown)(el.props));
   if (typeof el.type === "string") {
     const { children, ...props } = el.props;
@@ -192,6 +194,7 @@ export async function mount(draw: () => unknown) {
     byText: (tag: string, label: string) => one((n) => n.tag === tag && text(n).trim() === label, `<${tag}> "${label}"`),
     click: (n: Exclude<Node, string>) => fire(n.props.onClick, { preventDefault() {} }),
     change: (n: Exclude<Node, string>, value: string) => fire(n.props.onChange, { target: { value } }),
+    submit: (n: Exclude<Node, string>) => fire(n.props.onSubmit, { preventDefault() {} }),
     keyDown: (n: Exclude<Node, string>, key: string, shiftKey = false) => {
       const event = { key, shiftKey, defaultPrevented: false, preventDefault() { event.defaultPrevented = true; } };
       return fire(n.props.onKeyDown, event).then(() => event);

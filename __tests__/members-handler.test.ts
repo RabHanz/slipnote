@@ -106,7 +106,7 @@ describe("members.invite", () => {
     m.calls = [];
     const res = await POST(ctx(), { email: "Pat@X.test", role: "ADMIN" });
     expect(res.status).toBe(200);
-    expect(m.calls.slice(0, 3)).toMatchSnapshot();
+    expect(m.calls.slice(0, 4)).toMatchSnapshot();
   });
 
   it("invites a new email as a member by default, with a fresh token and expiry", async () => {
@@ -192,9 +192,19 @@ describe("members.remove", () => {
 });
 
 describe("inviting the owner's own email", () => {
-  it("currently upserts the owner's membership to the invited role", async () => {
+  it("refuses, and leaves the owner as owner", async () => {
     m.answers["user.findUnique"] = { id: "u1" };
-    await POST(ctx(), { email: "o@x.test", role: "MEMBER" });
-    expect(m.calls[2]).toMatchObject(["workspaceMember.upsert", { update: { role: "MEMBER" } }]);
+    m.answers["workspaceMember.findUnique"] = { role: "OWNER" };
+    expect(await POST(ctx(), { email: "o@x.test", role: "MEMBER" })).toMatchObject({
+      status: 400, body: { success: false, error: "The owner's role can't be changed" },
+    });
+    expect(m.calls.map(([c]) => c)).not.toContain("workspaceMember.upsert");
+  });
+
+  it("still updates an admin or member who is invited again", async () => {
+    m.answers["user.findUnique"] = { id: "u2" };
+    m.answers["workspaceMember.findUnique"] = { role: "MEMBER" };
+    expect((await POST(ctx(), { email: "b@x.test", role: "ADMIN" })).status).toBe(200);
+    expect(m.calls[3]).toMatchObject(["workspaceMember.upsert", { update: { role: "ADMIN" } }]);
   });
 });

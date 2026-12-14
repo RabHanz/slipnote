@@ -19,6 +19,20 @@ exports[`members.invite > adds a person who already has an account straight to t
     },
   ],
   [
+    "workspaceMember.findUnique",
+    {
+      "select": {
+        "role": true,
+      },
+      "where": {
+        "workspaceId_userId": {
+          "userId": "u9",
+          "workspaceId": "w1",
+        },
+      },
+    },
+  ],
+  [
     "workspaceMember.upsert",
     {
       "create": {
@@ -74,7 +88,7 @@ exports[`members.invite > invites a new email as a member by default, with a fre
         "invitedByUserId": "u-me",
         "role": "MEMBER",
         "status": "PENDING",
-        "token": "tok2",
+        "token": "tok1",
       },
       "where": {
         "workspaceId_email": {

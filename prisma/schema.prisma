@@ -1,14 +1,38 @@
-// ManyChat Alternative — B2B Instagram Comment → DM SaaS schema
+// Slipnote database schema: Instagram comment-to-DM automation for workspaces.
+//
+// Sections, in order:
+//   1. Sign-in            people and their sessions
+//   2. Workspaces         tenants, members, invitations
+//   3. Instagram          connected accounts and the people they talk to
+//   4. Campaigns          automations and everything a run leaves behind
+//   5. Links and media    tracked links, uploads, broadcasts
+//   6. Operations         inbound webhooks and system events
+//   7. Agents and API     keys, provenance, holds, outgoing webhooks, OAuth
+//   8. Notifications      devices and preferences
+//   9. Person record      the event spine, identities, memory, escalations
+//  10. Account knowledge  sources, skills and tools a reply can draw on
+//
+// Conventions: each model lists its id, then foreign keys, then its own fields,
+// then timestamps, then relations, then indexes. `///` comments reach the
+// generated client types; `//` comments stay in this file.
 
 generator client {
   provider = "prisma-client"
   output   = "../app/generated/prisma"
 }
 
+// The connection URL lives in prisma.config.ts.
 datasource db {
   provider = "postgresql"
 }
 
+// ===========================================================================
+// 1. Sign-in
+// The Auth.js adapter tables: their names and snake_case columns are the
+// adapter's contract.
+// ===========================================================================
+
+/// Someone who can sign in. Belongs to workspaces through WorkspaceMember.
 model User {
   id            String    @id @default(cuid())
   name          String?
@@ -18,15 +42,16 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts          Account[]
-  sessions          Session[]
-  ownedWorkspaces   Workspace[]       @relation("WorkspaceOwner")
-  workspaceMembers  WorkspaceMember[]
-  sentInvitations   WorkspaceInvitation[] @relation("WorkspaceInvitationsSent")
-  pushSubscriptions PushSubscription[]
+  accounts               Account[]
+  sessions               Session[]
+  ownedWorkspaces        Workspace[]             @relation("WorkspaceOwner")
+  workspaceMembers       WorkspaceMember[]
+  sentInvitations        WorkspaceInvitation[]   @relation("WorkspaceInvitationsSent")
+  pushSubscriptions      PushSubscription[]
   notificationPreference NotificationPreference?
 }
 
+/// A sign-in provider identity linked to a User (OAuth or email).
 model Account {
   id                String  @id @default(cuid())
   userId            String
@@ -47,10 +72,11 @@ model Account {
   @@index([userId])
 }
 
+/// A signed-in browser session.
 model Session {
   id           String   @id @default(cuid())
-  sessionToken String   @unique
   userId       String
+  sessionToken String   @unique
   expires      DateTime
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -58,6 +84,7 @@ model Session {
   @@index([userId])
 }
 
+/// A one-time email sign-in token.
 model VerificationToken {
   identifier String
   token      String
@@ -66,25 +93,30 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+// ===========================================================================
+// 2. Workspaces
+// ===========================================================================
+
+/// The tenant: every account, campaign and log belongs to one workspace.
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  ownerId   String
-  owner     User     @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  usagePeriodStart  DateTime @default(now())
+  id                   String   @id @default(cuid())
+  ownerId              String
+  name                 String
+  /// Hosted only: which paid features this workspace has (lib/entitlements.ts). Ignored when self-hosted.
+  plan                 String   @default("free")
+  /// Start of the current usage period, and the DMs sent since then.
+  usagePeriodStart     DateTime @default(now())
+  dmsSentThisPeriod    Int      @default(0)
   /// Values shared by every campaign: {bot.<name>} in a message.
-  botFields         Json     @default("{}")
+  botFields            Json     @default("{}")
   /// CRM pushes for each captured lead. Secrets are encrypted (lib/meta/oauth encryptToken).
-  hubspotToken          String?
-  sheetsServiceAccount  String?
-  sheetsSpreadsheetId   String?
-  dmsSentThisPeriod Int      @default(0)
-  // Hosted only: which paid features this workspace has (lib/entitlements.ts). Ignored when self-hosted.
-  plan              String   @default("free")
+  hubspotToken         String?
+  sheetsServiceAccount String?
+  sheetsSpreadsheetId  String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
+  owner             User                  @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   members           WorkspaceMember[]
   invitations       WorkspaceInvitation[]
   instagramAccounts InstagramAccount[]
@@ -92,20 +124,21 @@ model Workspace {
   dmLogs            DmLog[]
   trackedLinks      TrackedLink[]
   linkClicks        LinkClick[]
+  mediaFiles        MediaFile[]
   webhookEvents     WebhookEvent[]
   operationalEvents OperationalEvent[]
-  mediaFiles        MediaFile[]
   apiKeys           ApiKey[]
   agentActions      AgentAction[]
   heldActions       HeldAction[]
   idempotencyKeys   IdempotencyRecord[]
   webhookEndpoints  WebhookEndpoint[]
-  journeyEvents     JourneyEvent[]
   people            Person[]
+  journeyEvents     JourneyEvent[]
 
   @@index([ownerId])
 }
 
+/// A user's seat in a workspace, with their role.
 model WorkspaceMember {
   id          String        @id @default(cuid())
   workspaceId String
@@ -120,14 +153,17 @@ model WorkspaceMember {
   @@index([userId])
 }
 
+/// An emailed invitation to join a workspace; accepting it creates a WorkspaceMember.
 model WorkspaceInvitation {
   id              String                    @id @default(cuid())
   workspaceId     String
+  /// Null once the inviting user is deleted; the invitation stays valid.
+  invitedByUserId String?
   email           String
   role            WorkspaceRole             @default(MEMBER)
+  /// The secret in the invitation link.
   token           String                    @unique
   status          WorkspaceInvitationStatus @default(PENDING)
-  invitedByUserId String?
   expiresAt       DateTime
   acceptedAt      DateTime?
   createdAt       DateTime                  @default(now())
@@ -137,66 +173,94 @@ model WorkspaceInvitation {
   invitedBy User?     @relation("WorkspaceInvitationsSent", fields: [invitedByUserId], references: [id], onDelete: SetNull)
 
   @@unique([workspaceId, email])
-  @@index([email])
   @@index([workspaceId])
+  @@index([email])
   @@index([status])
 }
 
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum WorkspaceInvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+// ===========================================================================
+// 3. Instagram
+// ===========================================================================
+
+/// A connected Instagram professional account and its account-wide settings.
 model InstagramAccount {
-  id                String   @id @default(cuid())
-  workspaceId       String
-  instagramId       String   @unique
-  username          String
-  name              String?
-  accessToken       String
-  tokenExpiresAt    DateTime?
-  webhookSubscribed Boolean  @default(false)
+  id                    String    @id @default(cuid())
+  workspaceId           String
+  /// Instagram's own id for the account (the id webhook entries carry).
+  instagramId           String    @unique
+  username              String
+  name                  String?
+  /// Encrypted long-lived token, and when it runs out unless refreshed.
+  accessToken           String
+  tokenExpiresAt        DateTime?
+  /// Whether the account's webhook subscription is in place.
+  webhookSubscribed     Boolean   @default(false)
+
+  // -- Smart replies
   /// Smart replies: "who we are and how we talk", given to the model.
-  brandVoice        String?
+  brandVoice            String?
   /// "gemini" (default) or "claude"; claude only runs if the service has its own key.
-  smartProvider     String   @default("gemini")
+  smartProvider         String    @default("gemini")
   /// Most model calls per day for this account; past it, replies use the templates.
-  smartDailyLimit   Int      @default(200)
-  /// Sent once, the first time someone DMs the account and no campaign answers.
-  welcomeMessageEnabled Boolean @default(false)
-  welcomeMessage        String?
-  /// Up to 4 { question, answer } pairs. The questions are set on Instagram
-  /// through the API; the answers live here and go out when one is tapped.
-  iceBreakers           Json    @default("[]")
-  /// How the resource email looks when a lead leaves an email address.
-  leadEmailFromName     String?
-  leadEmailLogoUrl      String?
-  leadEmailColor        String?
-  /// Up to 5 { title, answer?, url? } items in the DM menu (Meta's persistent menu).
-  persistentMenu        Json    @default("[]")
-  /// POSTed a JSON event for every DM sent and lead captured (Zapier, Make, Sheets).
-  outgoingWebhookUrl    String?
-  /// Sent when someone who wrote before sends a message no campaign answers; once a day per person.
-  defaultReplyMessage   String?
-  /// Conversions API: the Meta dataset (pixel) id and its token (encrypted). Lead and Purchase events go there.
-  capiDatasetId         String?
-  capiAccessToken       String?
-  /// Posts (shortcodes, as in instagram.com/p/<code>) no campaign may answer: the owner replies there by hand.
-  excludedPostCodes     String[] @default([])
+  smartDailyLimit       Int       @default(200)
   /// Answer questions in the DMs that no campaign answers, from brandVoice only.
-  smartDmAnswersEnabled Boolean  @default(false)
+  smartDmAnswersEnabled Boolean   @default(false)
   /// When the owner's input is needed (lib/person/escalate.ts), what the person hears meanwhile:
   /// "partial" (default): answer what it can and ask the one question that moves things on, never promising a person;
   /// "hold": send nothing, the drafted reply waits for the owner;
   /// "handoff": say a person will look at it, for accounts run by a team.
   /// Sensitive topics are always held unless this is "handoff".
-  escalationReply       String   @default("partial")
-  connectedAt       DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  escalationReply       String    @default("partial")
 
-  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  automations Automation[]
-  dmLogs      DmLog[]
-  linkClicks  LinkClick[]
-  followerSnapshots FollowerSnapshot[]
+  // -- DM inbox behaviour
+  /// Sent once, the first time someone DMs the account and no campaign answers.
+  welcomeMessageEnabled Boolean   @default(false)
+  welcomeMessage        String?
+  /// Sent when someone who wrote before sends a message no campaign answers; once a day per person.
+  defaultReplyMessage   String?
+  /// Up to 4 { question, answer } pairs. The questions are set on Instagram
+  /// through the API; the answers live here and go out when one is tapped.
+  iceBreakers           Json      @default("[]")
+  /// Up to 5 { title, answer?, url? } items in the DM menu (Meta's persistent menu).
+  persistentMenu        Json      @default("[]")
+  /// Posts (shortcodes, as in instagram.com/p/<code>) no campaign may answer: the owner replies there by hand.
+  excludedPostCodes     String[]  @default([])
+
+  // -- Leads and integrations
+  /// How the resource email looks when a lead leaves an email address.
+  leadEmailFromName     String?
+  leadEmailLogoUrl      String?
+  leadEmailColor        String?
+  /// POSTed a JSON event for every DM sent and lead captured (Zapier, Make, Sheets).
+  outgoingWebhookUrl    String?
+  /// Conversions API: the Meta dataset (pixel) id and its token (encrypted). Lead and Purchase events go there.
+  capiDatasetId         String?
+  capiAccessToken       String?
+
+  connectedAt           DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contacts          Contact[]
+  followerSnapshots FollowerSnapshot[]
+  automations       Automation[]
   smartReplies      SmartReply[]
   leads             Lead[]
+  dmLogs            DmLog[]
+  linkClicks        LinkClick[]
   broadcasts        Broadcast[]
   knowledgeSources  KnowledgeSource[]
   skills            AccountSkill[]
@@ -206,52 +270,52 @@ model InstagramAccount {
 }
 
 /// One person who has interacted with an account, keyed by their
-/// Instagram-scoped id (the same id comments, DMs and button taps carry).
-/// Holds per-person automation state that Instagram itself does not keep.
+/// Instagram-scoped id (IGSID: the id their comments, DMs and button taps
+/// carry). Keeps the per-person automation state Instagram does not.
 model Contact {
-  id                 String   @id @default(cuid())
-  instagramAccountId String
-  igsid              String
-  username           String?
+  id                       String    @id @default(cuid())
+  instagramAccountId       String
+  igsid                    String
+  username                 String?
+  /// The workspace member answering this person in the inbox.
+  assignedToUserId         String?
   /// The owner is talking to this person by hand: no campaign, follow-up or
   /// welcome message is sent to them until it is switched back on. Stands in
   /// for Meta's Handover Protocol, which Unified Login does not offer.
-  automationPaused   Boolean  @default(false)
-  pausedAt           DateTime?
+  automationPaused         Boolean   @default(false)
+  pausedAt                 DateTime?
   /// Their last message, button tap or mention: Instagram's 24-hour window
   /// runs from here, and follow-ups stop when it moves.
-  lastInboundAt      DateTime?
+  lastInboundAt            DateTime?
+  /// When the account's default reply last went to this person (at most once a day).
+  lastDefaultReplyAt       DateTime?
   /// Waiting for this person to type an email or phone for this campaign.
   awaitingLeadAutomationId String?
   awaitingLeadAttempts     Int       @default(0)
   awaitingLeadSince        DateTime?
   /// Labels set by campaigns or by hand; broadcasts can pick people by them.
-  tags               String[] @default([])
+  tags                     String[]  @default([])
   /// Answers they gave (lead capture, a question): { fieldName: value }.
-  fields             Json     @default("{}")
-  /// When the account's default reply last went to this person (at most once a day).
-  lastDefaultReplyAt DateTime?
-  /// The workspace member answering this person in the inbox.
-  assignedToUserId   String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  fields                   Json      @default("{}")
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, igsid])
 }
 
-/// Daily follower total for one account. Instagram only retains ~30 days of
-/// account insights, so history beyond that window exists only because we
-/// record it here. One row per account per day.
+/// An account's follower total for one day. Instagram keeps only about 30
+/// days of account insights, so any longer history exists because it is
+/// recorded here, one row per account per day.
 model FollowerSnapshot {
   id                 String   @id @default(cuid())
   instagramAccountId String
-  /// Midnight UTC of the day this count belongs to.
+  /// The day the count belongs to (midnight UTC).
   date               DateTime @db.Date
   followersCount     Int
-  /// True when the row was reconstructed from follower_count insight deltas
-  /// rather than observed directly, so it can be corrected later.
+  /// Rebuilt from follower_count insight deltas instead of observed, so a
+  /// later observation may correct it.
   backfilled         Boolean  @default(false)
   createdAt          DateTime @default(now())
 
@@ -261,140 +325,230 @@ model FollowerSnapshot {
   @@index([instagramAccountId, date])
 }
 
+// ===========================================================================
+// 4. Campaigns
+// ===========================================================================
+
+/// A campaign: what triggers it (a keyword under a post, a DM, a story, a Live,
+/// a ref link or an ad) and what it sends back.
 model Automation {
-  id                 String   @id @default(cuid())
-  workspaceId        String
-  instagramAccountId String
+  id                         String    @id @default(cuid())
+  workspaceId                String
+  instagramAccountId         String
+  name                       String
+  goal                       String?
+  isActive                   Boolean   @default(true)
+  /// Recently deleted: kept 30 days so a person or an agent can restore it, then purged.
+  deletedAt                  DateTime?
 
-  name           String
-  goal           String?
-  postId         String?
-  postUrl        String?
-  pendingNextReel Boolean @default(false)
-  matchAnyPost   Boolean @default(false)
-  keywords       String[]
-  matchAnyWord   Boolean @default(false)
-  // Also fire this campaign when someone sends a DM whose text matches the
-  // keywords above. Independent of the post trigger — a DM has no media, so
-  // postId / matchAnyPost do not apply to it.
-  dmTriggerEnabled Boolean @default(false)
-  // Fire on a reply to one of the account's stories (keywords apply), and on
-  // someone mentioning the account in their own story (no words to match).
-  storyReplyTriggerEnabled   Boolean @default(false)
-  storyMentionTriggerEnabled Boolean @default(false)
-  dmMessage      String
-  openingDmEnabled     Boolean @default(false)
-  openingDmMessage     String?
-  openingDmButtonLabel String?
-  linkButtonLabel      String?
-  requireFollow           Boolean @default(false)
-  followPromptMessage     String?
-  followPromptButtonLabel String?
-  followUpEnabled Boolean @default(false)
-  followUpMessage String?
-  // Minutes to wait after the link is delivered before sending the follow-up.
-  // 0 sends it right away.
-  followUpDelayMinutes Int @default(0)
-  // More follow-ups after the first: [{ delayMinutes, message }], each delay
-  // counted from the message before it. All of them stay inside the 24-hour
-  // window, and the sequence stops when the person writes back.
-  followUpSteps       Json    @default("[]")
-  followUpStopOnReply Boolean @default(true)
-  // Quick-reply buttons sent right after the link: a question and up to 13
-  // { title, reply } buttons; a tap gets that reply.
-  quickReplyQuestion String?
-  quickReplies       Json    @default("[]")
-  // Ask for an email or phone number before sending the link, and keep it.
-  leadCaptureEnabled Boolean @default(false)
-  leadCaptureType    String  @default("email")
-  leadCapturePrompt  String?
-  publicReplyEnabled Boolean @default(false)
-  publicReplyMessage String?
-  publicReplyMessages String[] @default([])
-  // Write each public reply with the model: short, personal, about the post,
-  // never repeated on it. The messages above are the fallback.
-  smartPublicReplyEnabled Boolean @default(false)
-  // Armed ahead of a post on "any post": only posts published after postsAfter,
-  // and (when set) only posts whose caption carries one of the keywords, so the
-  // word appearing by chance under an older post never fires it.
-  postsAfter             DateTime?
-  captionMustHaveKeyword Boolean  @default(false)
-  isActive       Boolean @default(true)
-  // Recently deleted: kept 30 days so a person or an agent can restore it, then purged.
-  deletedAt      DateTime?
-  wholeWordMatch Boolean @default(true)
-  // Smart replies: read each comment, forgive typos, answer sentences and
-  // questions in the account's voice, ignore spam and abuse.
-  smartRepliesEnabled      Boolean @default(false)
-  smartResourceDescription String?
-  // The first N model-written replies wait for a tap in the inbox; 0 sends at once.
-  smartApprovalFirstN      Int     @default(10)
-  // Files sent with a message: [{ type: image|video|audio|file, url, name }].
-  // Instagram takes only text in a comment's private reply, so on a comment
-  // these go once the person taps a button (lib/media.ts).
-  dmAttachments        Json    @default("[]")
-  openingDmAttachments Json    @default("[]")
-  followUpAttachments  Json    @default("[]")
-  attachmentButtonLabel String?
-  // More triggers: a comment during an Instagram Live (keywords apply), an
-  // ig.me/m/<username>?ref=<refKey> link, and a Click-to-Instagram-Direct ad
-  // (adIds empty = any ad).
-  liveCommentsEnabled Boolean  @default(false)
-  refKey              String?
-  adTriggerEnabled    Boolean  @default(false)
-  adIds               String[] @default([])
-  // Tags added to the contact when this campaign answers them.
-  addTags             String[] @default([])
-  removeTags          String[] @default([])
-  // Condition: { type: "tag" | "field", key, value? }. People who don't match get
-  // conditionElseMessage instead (or nothing when it is empty).
-  condition            Json?
-  conditionElseMessage String?
-  // An HTTP step before the DM: POST the contact to this URL, store the answer's
-  // "value" in contact field httpStepField, usable as {field.<name>} in the DM.
-  httpStepUrl          String?
-  httpStepField        String?
-  // A/B: other versions of dmMessage, picked at random per person; DmLog.variant
-  // records which one went (0 = dmMessage).
-  dmMessageVariants   String[] @default([])
-  // Free-to-paid: the DM above goes while the free window is open (before
-  // freeUntil and under freeClaimsCap sent DMs); after that the keyword is
-  // answered with paidDmMessage (paid link + commenter code). lib/free-window.ts
-  freeUntil      DateTime?
-  freeClaimsCap  Int?
-  paidDmMessage  String?
-  // Attribution: utm_campaign and utm_content put on every link this campaign
-  // sends (the reel's keyword and the placement, e.g. "start" / "reel-intro").
-  // Empty: the keyword and the campaign id. Tags already on a link always win.
-  utmCampaign    String?
-  utmContent     String?
-  // A card or a swipeable gallery after the link: [{ title, subtitle, imageUrl, url, buttonLabel }].
-  dmCards             Json     @default("[]")
-  reportShareSlug    String? @unique
-  reportShareEnabled Boolean @default(true)
+  // -- Trigger: comments on a post
+  postId                     String?
+  postUrl                    String?
+  /// Waiting to attach to the account's next reel (cron attach-next-reel).
+  pendingNextReel            Boolean   @default(false)
+  matchAnyPost               Boolean   @default(false)
+  /// Armed ahead of a post on "any post": only posts published after postsAfter,
+  /// and (when set) only posts whose caption carries one of the keywords, so the
+  /// word appearing by chance under an older post never fires it.
+  postsAfter                 DateTime?
+  captionMustHaveKeyword     Boolean   @default(false)
 
-  /// Set only by POST /api/service/capture-flows (this fork's service-token
-  /// route). The caller derives it from the flow's identity — portfolio,
-  /// account, mechanic, keyword, destination — so a repeated call updates the
-  /// flow it already armed instead of arming a second trigger on the same word.
-  /// NULL for every campaign created through the dashboard, and PostgreSQL
-  /// treats NULLs in a unique index as distinct, so those rows are unaffected.
-  serviceIdempotencyKey String?
+  // -- Keyword matching
+  keywords                   String[]
+  matchAnyWord               Boolean   @default(false)
+  wholeWordMatch             Boolean   @default(true)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // -- Other triggers
+  /// Also fire on a DM whose text matches the keywords. Independent of the post
+  /// trigger: a DM has no media, so postId and matchAnyPost do not apply.
+  dmTriggerEnabled           Boolean   @default(false)
+  /// Fire on a reply to one of the account's stories (keywords apply).
+  storyReplyTriggerEnabled   Boolean   @default(false)
+  /// Fire when someone mentions the account in their own story (no words to match).
+  storyMentionTriggerEnabled Boolean   @default(false)
+  /// Fire on a comment during an Instagram Live (keywords apply).
+  liveCommentsEnabled        Boolean   @default(false)
+  /// Fire when an ig.me/m/<username>?ref=<refKey> link opens a conversation.
+  refKey                     String?
+  /// Fire on a Click-to-Instagram-Direct ad; adIds empty = any ad.
+  adTriggerEnabled           Boolean   @default(false)
+  adIds                      String[]  @default([])
+
+  // -- The DM
+  dmMessage                  String
+  /// A/B: other versions of dmMessage, picked at random per person; DmLog.variant
+  /// records which one went (0 = dmMessage).
+  dmMessageVariants          String[]  @default([])
+  /// Files sent with a message: [{ type: image|video|audio|file, url, name }].
+  /// A comment's private reply takes only text, so on a comment these go once
+  /// the person taps a button (lib/media.ts). Same shape for every *Attachments.
+  dmAttachments              Json      @default("[]")
+  attachmentButtonLabel      String?
+  /// A card or a swipeable gallery after the link: [{ title, subtitle, imageUrl, url, buttonLabel }].
+  dmCards                    Json      @default("[]")
+  linkButtonLabel            String?
+  /// An opening DM with a button; the main DM goes when it is tapped.
+  openingDmEnabled           Boolean   @default(false)
+  openingDmMessage           String?
+  openingDmButtonLabel       String?
+  openingDmAttachments       Json      @default("[]")
+  /// Ask the person to follow the account before the link is sent.
+  requireFollow              Boolean   @default(false)
+  followPromptMessage        String?
+  followPromptButtonLabel    String?
+
+  // -- Conditions and steps before the DM
+  /// { type: "tag" | "field", key, value? }. People who don't match get
+  /// conditionElseMessage instead (or nothing when it is empty).
+  condition                  Json?
+  conditionElseMessage       String?
+  /// An HTTP step before the DM: POST the contact to this URL, store the answer's
+  /// "value" in contact field httpStepField, usable as {field.<name>} in the DM.
+  httpStepUrl                String?
+  httpStepField              String?
+  /// Free-to-paid: the DM goes while the free window is open (before freeUntil
+  /// and under freeClaimsCap sent DMs); after that the keyword is answered with
+  /// paidDmMessage (paid link and commenter code). lib/free-window.ts
+  freeUntil                  DateTime?
+  freeClaimsCap              Int?
+  paidDmMessage              String?
+
+  // -- After the DM
+  followUpEnabled            Boolean   @default(false)
+  followUpMessage            String?
+  /// Minutes after the link is delivered before the follow-up goes; 0 = at once.
+  followUpDelayMinutes       Int       @default(0)
+  followUpAttachments        Json      @default("[]")
+  /// Further follow-ups: [{ delayMinutes, message }], each delay counted from
+  /// the message before it. All stay inside the 24-hour window, and the
+  /// sequence stops when the person writes back.
+  followUpSteps              Json      @default("[]")
+  followUpStopOnReply        Boolean   @default(true)
+  /// Quick-reply buttons right after the link: a question and up to 13
+  /// { title, reply } buttons; a tap gets that reply.
+  quickReplyQuestion         String?
+  quickReplies               Json      @default("[]")
+  /// Ask for an email or phone number before sending the link, and keep it.
+  leadCaptureEnabled         Boolean   @default(false)
+  leadCaptureType            String    @default("email")
+  leadCapturePrompt          String?
+  /// Tags added to and removed from the contact when this campaign answers them.
+  addTags                    String[]  @default([])
+  removeTags                 String[]  @default([])
+
+  // -- Public reply under the comment
+  publicReplyEnabled         Boolean   @default(false)
+  publicReplyMessage         String?
+  /// Replies to pick from; when set they replace publicReplyMessage, and a
+  /// model-written reply falls back to them.
+  publicReplyMessages        String[]  @default([])
+  /// Write each public reply with the model: short, personal, about the post,
+  /// never repeated on it.
+  smartPublicReplyEnabled    Boolean   @default(false)
+
+  // -- Smart replies
+  /// Read each comment, forgive typos, answer sentences and questions in the
+  /// account's voice, ignore spam and abuse.
+  smartRepliesEnabled        Boolean   @default(false)
+  smartResourceDescription   String?
+  /// The first N model-written replies wait for a tap in the inbox; 0 sends at once.
+  smartApprovalFirstN        Int       @default(10)
+
+  // -- Attribution and reporting
+  /// utm_campaign and utm_content put on every link this campaign sends (the
+  /// reel's keyword and the placement, e.g. "start" / "reel-intro"). Empty: the
+  /// keyword and the campaign id. Tags already on a link always win.
+  utmCampaign                String?
+  utmContent                 String?
+  /// The public results page: /reports/<reportShareSlug>.
+  reportShareSlug            String?   @unique
+  reportShareEnabled         Boolean   @default(true)
+
+  /// Set only by POST /api/service/capture-flows (the service-token route). The
+  /// caller derives it from the flow's identity (portfolio, account, mechanic,
+  /// keyword, destination), so a repeated call updates the flow it already
+  /// armed instead of arming a second trigger on the same word. Null for every
+  /// campaign made in the dashboard; PostgreSQL treats nulls in a unique index
+  /// as distinct, so those rows never collide.
+  serviceIdempotencyKey      String?
+
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  smartReplies     SmartReply[]
   dmLogs           DmLog[]
   trackedLinks     TrackedLink[]
   linkClicks       LinkClick[]
-  smartReplies     SmartReply[]
 
   @@unique([workspaceId, serviceIdempotencyKey])
   @@index([workspaceId])
   @@index([instagramAccountId])
   @@index([postId])
+}
+
+/// One campaign run for one comment: the DM, its retries, and the public reply.
+model DmLog {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  automationId       String
+  instagramAccountId String
+  commentId          String
+  commentText        String
+  commenterId        String
+  commenterName      String?
+  matchedKeyword     String?
+  status             DmStatus  @default(PENDING)
+  attempts           Int       @default(0)
+  dmSentAt           DateTime?
+  errorMessage       String?
+  /// Which A/B version of the DM went (0 = the main one).
+  variant            Int?
+  /// The public reply is delivered apart from the DM and tracked apart:
+  /// publicReplySentAt keeps it from posting twice across retries, and a DM
+  /// failure never blocks or repeats it.
+  publicReplySentAt  DateTime?
+  publicReplyError   String?
+  /// What the public reply said, so a post never gets the same one twice.
+  publicReplyText    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  automation       Automation       @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([automationId, commentId])
+  @@index([workspaceId])
+  @@index([automationId])
+  @@index([instagramAccountId])
+  @@index([status])
+}
+
+enum DmStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED_DEDUP
+  SKIPPED_RATE_LIMIT
+  SKIPPED_PLAN_LIMIT
+  SKIPPED_NO_MATCH
+}
+
+/// Every comment seen, by the webhook or the polling reconciler: the dedup set
+/// both share. An id here was already queued, so neither path acts on it again.
+/// Unlike DmLog (comments that matched a campaign) it holds every comment, so
+/// the reconciler does not re-sweep the ones that matched nothing.
+model ProcessedComment {
+  id                 String   @id @default(cuid())
+  instagramAccountId String
+  commentId          String   @unique
+  /// "WEBHOOK" or "POLLING".
+  source             String
+  seenAt             DateTime @default(now())
+
+  @@index([instagramAccountId])
 }
 
 /// One Smart-reply decision for one comment, kept so every reply can be
@@ -405,10 +559,11 @@ model SmartReply {
   instagramAccountId String
   automationId       String
   commentId          String
-  mediaId            String
+  commentText        String
   commenterId        String
   commenterName      String?
-  commentText        String
+  mediaId            String
+  /// The model's reading of the comment, and where the decision came from.
   category           String
   source             String
   provider           String?
@@ -429,18 +584,29 @@ model SmartReply {
   @@index([workspaceId, status])
 }
 
+enum SmartReplyStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SENT
+  IGNORED
+  FAILED
+}
+
 /// An email or phone number someone typed into a DM to get a campaign's link.
 model Lead {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   workspaceId        String
   instagramAccountId String
   automationId       String?
   igsid              String
   username           String?
+  /// "email" or "phone".
   kind               String
   value              String
+  /// When the resource email went to this lead.
   emailSentAt        DateTime?
-  createdAt          DateTime @default(now())
+  createdAt          DateTime  @default(now())
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
@@ -448,62 +614,11 @@ model Lead {
   @@index([workspaceId, createdAt])
 }
 
-model DmLog {
-  id                 String     @id @default(cuid())
-  workspaceId        String
-  automationId       String
-  instagramAccountId String
+// ===========================================================================
+// 5. Links and media
+// ===========================================================================
 
-  commenterId   String
-  commenterName String?
-  commentText   String
-  commentId     String
-  matchedKeyword String?
-  status        DmStatus @default(PENDING)
-  attempts      Int      @default(0)
-  dmSentAt      DateTime?
-  errorMessage  String?
-
-  // The public comment reply is delivered independently of the DM, so its
-  // outcome is tracked separately. publicReplySentAt makes it idempotent across
-  // retries; a DM failure never blocks or re-posts the public reply.
-  publicReplySentAt DateTime?
-  publicReplyError  String?
-  /// What the public reply said, so a post never gets the same one twice.
-  publicReplyText   String?
-  /// Which A/B version of the DM went (0 = the main one).
-  variant           Int?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  automation       Automation       @relation(fields: [automationId], references: [id], onDelete: Cascade)
-  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
-
-  @@unique([automationId, commentId])
-  @@index([workspaceId])
-  @@index([automationId])
-  @@index([instagramAccountId])
-  @@index([status])
-}
-
-// Every comment the system has seen, from either the webhook or the polling
-// reconciler. This is the shared dedup set: a comment id present here has
-// already been queued for processing, so neither path acts on it twice. It is
-// distinct from DmLog (which only records comments that matched a campaign);
-// this records all comments so the reconciler doesn't re-sweep non-matching
-// ones every cycle.
-model ProcessedComment {
-  id                 String   @id @default(cuid())
-  instagramAccountId String
-  commentId          String   @unique
-  source             String // "WEBHOOK" | "POLLING"
-  seenAt             DateTime @default(now())
-
-  @@index([instagramAccountId])
-}
-
+/// A short link a campaign sends (/r/<slug>), redirecting to destinationUrl.
 model TrackedLink {
   id             String   @id @default(cuid())
   workspaceId    String
@@ -522,6 +637,7 @@ model TrackedLink {
   @@index([automationId])
 }
 
+/// One click on a TrackedLink. The IP is kept only as a hash.
 model LinkClick {
   id                 String   @id @default(cuid())
   workspaceId        String
@@ -539,22 +655,73 @@ model LinkClick {
   trackedLink      TrackedLink      @relation(fields: [trackedLinkId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@index([workspaceId, createdAt])
   @@index([automationId])
   @@index([instagramAccountId])
   @@index([trackedLinkId])
   @@index([createdAt])
-  @@index([workspaceId, createdAt])
 }
 
+/// An uploaded file served at /m/<token>/<name> so Instagram can fetch it.
+/// The token is the only key: unguessable, never listed anywhere public.
+// shortcut: the bytes live in Postgres, fine for a few PDFs and clips up to
+// Meta's 25 MB cap; move them to a volume or object store if uploads reach
+// gigabytes.
+model MediaFile {
+  id          String   @id @default(cuid())
+  workspaceId String
+  token       String   @unique
+  name        String
+  mimeType    String
+  /// Bytes.
+  size        Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// One message sent to everyone still inside Instagram's 24-hour window.
+model Broadcast {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  message            String
+  /// Same shape as Automation.dmAttachments.
+  attachments        Json      @default("[]")
+  /// Only contacts carrying this tag; null = everyone in the window.
+  tag                String?
+  /// "sent", or "scheduled" until the cron sends it at scheduledAt.
+  status             String    @default("sent")
+  scheduledAt        DateTime?
+  sentCount          Int       @default(0)
+  failedCount        Int       @default(0)
+  /// Contacts outside the window or paused, not messaged.
+  skippedCount       Int       @default(0)
+  createdAt          DateTime  @default(now())
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// ===========================================================================
+// 6. Operations
+// ===========================================================================
+
+/// A raw inbound Meta webhook, kept for processing and debugging.
 model WebhookEvent {
-  id          String        @id @default(cuid())
-  workspaceId String?
-  object      String?
-  payload     Json
-  status      WebhookStatus @default(PENDING)
+  id           String        @id @default(cuid())
+  /// The workspace the payload was for, when known.
+  workspaceId  String?
+  object       String?
+  payload      Json
+  status       WebhookStatus @default(PENDING)
   errorMessage String?
-  createdAt   DateTime      @default(now())
-  processedAt DateTime?
+  createdAt    DateTime      @default(now())
+  processedAt  DateTime?
 
   workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
 
@@ -562,14 +729,22 @@ model WebhookEvent {
   @@index([status])
 }
 
+enum WebhookStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+/// Something the system reports about itself: a worker failure, a token
+/// refresh, a health check. resolvedAt is set once it no longer applies.
 model OperationalEvent {
-  id          String                @id @default(cuid())
+  id          String                 @id @default(cuid())
   workspaceId String?
   source      OperationalEventSource
-  level       OperationalEventLevel @default(INFO)
+  level       OperationalEventLevel  @default(INFO)
   message     String
   payload     Json?
-  createdAt   DateTime              @default(now())
+  createdAt   DateTime               @default(now())
   resolvedAt  DateTime?
 
   workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
@@ -578,44 +753,6 @@ model OperationalEvent {
   @@index([source])
   @@index([level])
   @@index([createdAt])
-}
-
-enum WorkspaceRole {
-  OWNER
-  ADMIN
-  MEMBER
-}
-
-enum WorkspaceInvitationStatus {
-  PENDING
-  ACCEPTED
-  REVOKED
-  EXPIRED
-}
-
-enum DmStatus {
-  PENDING
-  SENT
-  FAILED
-  SKIPPED_DEDUP
-  SKIPPED_RATE_LIMIT
-  SKIPPED_PLAN_LIMIT
-  SKIPPED_NO_MATCH
-}
-
-enum SmartReplyStatus {
-  PENDING_APPROVAL
-  APPROVED
-  REJECTED
-  SENT
-  IGNORED
-  FAILED
-}
-
-enum WebhookStatus {
-  PENDING
-  PROCESSED
-  FAILED
 }
 
 enum OperationalEventSource {
@@ -631,49 +768,9 @@ enum OperationalEventLevel {
   ERROR
 }
 
-/// An uploaded file served at /m/<token>/<name> so Instagram can fetch it.
-/// The token is the only key: unguessable, never listed anywhere public.
-/// shortcut: bytes live in Postgres (fine for a few PDFs and clips up to Meta's
-/// 25 MB cap); move to a volume or object store if uploads reach gigabytes.
-model MediaFile {
-  id          String   @id @default(cuid())
-  workspaceId String
-  token       String   @unique
-  name        String
-  mimeType    String
-  size        Int
-  data        Bytes
-  createdAt   DateTime @default(now())
-
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-
-  @@index([workspaceId])
-}
-
-/// One message sent to everyone still inside Instagram's 24-hour window.
-model Broadcast {
-  id                 String   @id @default(cuid())
-  workspaceId        String
-  instagramAccountId String
-  message            String
-  attachments        Json     @default("[]")
-  /// Only contacts carrying this tag; null = everyone in the window.
-  tag                String?
-  sentCount          Int      @default(0)
-  failedCount        Int      @default(0)
-  /// Contacts outside the window or paused, not messaged.
-  skippedCount       Int      @default(0)
-  /// Set for a scheduled broadcast; status "scheduled" until the cron sends it.
-  scheduledAt        DateTime?
-  status             String   @default("sent")
-  createdAt          DateTime @default(now())
-
-  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
-
-  @@index([workspaceId])
-}
-
-// ---- Agents and API (lib/capabilities) ----
+// ===========================================================================
+// 7. Agents and API (lib/capabilities)
+// ===========================================================================
 
 /// A workspace API key, or an OAuth access token issued to an MCP client.
 /// Only the SHA-256 of the secret is stored; the secret is shown once.
@@ -687,6 +784,7 @@ model ApiKey {
   kind            String    @default("key")
   /// The client it was issued to, e.g. "Claude Code".
   client          String?
+  /// The first characters of the secret, to tell keys apart in the UI.
   prefix          String
   hash            String    @unique
   scopes          String[]
@@ -731,6 +829,7 @@ model HeldAction {
   client      String
   capability  String
   input       Json
+  /// What the person confirming sees.
   preview     Json
   reason      String?
   /// pending | confirmed | cancelled | expired | failed
@@ -753,6 +852,7 @@ model IdempotencyRecord {
   capability  String
   /// running | done
   status      String   @default("running")
+  /// The first call's response, replayed to every retry.
   httpStatus  Int?
   response    Json?
   createdAt   DateTime @default(now())
@@ -769,6 +869,7 @@ model WebhookEndpoint {
   url         String
   /// Encrypted with the token key (lib/meta/oauth encryptToken).
   secret      String
+  /// The event types it receives.
   events      String[]
   description String?
   active      Boolean   @default(true)
@@ -780,6 +881,7 @@ model WebhookEndpoint {
   @@index([workspaceId])
 }
 
+/// One event POSTed, or still to be POSTed, to a WebhookEndpoint.
 model WebhookDelivery {
   id            String    @id @default(cuid())
   endpointId    String
@@ -810,34 +912,41 @@ model OAuthClient {
 }
 
 /// A one-time authorization code (PKCE), exchanged for an ApiKey of kind "oauth".
+/// Only its hash is stored.
 model OAuthCode {
   id            String    @id @default(cuid())
-  codeHash      String    @unique
   clientId      String
   workspaceId   String
   userId        String
-  scopes        String[]
+  codeHash      String    @unique
   codeChallenge String
   redirectUri   String
+  scopes        String[]
   expiresAt     DateTime
   usedAt        DateTime?
   createdAt     DateTime  @default(now())
 }
 
+// ===========================================================================
+// 8. Notifications
+// ===========================================================================
+
 /// A device that gets "needs you" notifications: a browser's Web Push
 /// subscription (endpoint + keys) or a native app's FCM/APNs token.
 model PushSubscription {
-  id          String    @id @default(cuid())
-  userId      String
+  id         String    @id @default(cuid())
+  userId     String
   /// web (a browser's Web Push subscription) | fcm (the native app, Android and iOS through Firebase)
-  kind        String
+  kind       String
   /// Web Push endpoint URL, or the native device token.
-  endpoint    String    @unique
-  p256dh      String?
-  auth        String?
-  label       String?
-  createdAt   DateTime  @default(now())
-  lastUsedAt  DateTime?
+  endpoint   String    @unique
+  /// Web Push only: the subscription's encryption keys.
+  p256dh     String?
+  auth       String?
+  /// A name for the device.
+  label      String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -847,23 +956,30 @@ model PushSubscription {
 /// Which notifications a person wants on their devices. No row = all on.
 model NotificationPreference {
   userId    String   @id
+  /// An agent is waiting for an OK on a held action.
   holds     Boolean  @default(true)
+  /// A DM failed to send.
   failures  Boolean  @default(true)
+  /// Instagram would not renew an account's sign-in.
   reconnect Boolean  @default(true)
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+// ===========================================================================
+// 9. Person record
+// ===========================================================================
+
 /// One human, across accounts and identities. An Instagram-scoped id differs per
 /// account, so the same person commenting on two accounts is two ids; a shared
 /// username, email or phone folds them into one Person (lib/spine/person.ts).
 model Person {
-  id          String   @id @default(cuid())
-  workspaceId String
+  id           String   @id @default(cuid())
+  workspaceId  String
   /// Set when this person was folded into another; the survivor's id.
   mergedIntoId String?
-  createdAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
 
   workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   identities PersonIdentity[]
@@ -871,11 +987,13 @@ model Person {
   @@index([workspaceId])
 }
 
-/// kind: "igsid" (value "<account row id>:<igsid>"), "username", "email", "phone", "slip", "external".
+/// One way a Person is recognised. Unique per workspace, so the same identity
+/// always resolves to the same person.
 model PersonIdentity {
   id          String   @id @default(cuid())
   workspaceId String
   personId    String
+  /// "igsid" (value "<account row id>:<igsid>"), "username", "email", "phone", "slip", "external".
   kind        String
   value       String
   createdAt   DateTime @default(now())
@@ -893,6 +1011,10 @@ model PersonIdentity {
 model JourneyEvent {
   id                 String   @id @default(cuid())
   workspaceId        String
+  instagramAccountId String?
+  personId           String?
+  automationId       String?
+  /// Dotted event type, e.g. "message.received", "link.previewed".
   type               String
   /// One real-world fact, one key: a second write is a no-op.
   key                String
@@ -902,12 +1024,9 @@ model JourneyEvent {
   actor              String
   /// How we learned it: meta.webhook, meta.poll, worker, redirect, api, backfill.
   origin             String
-  instagramAccountId String?
-  personId           String?
   /// The event that caused this one, and the first event of its journey.
   parentId           String?
   rootId             String?
-  automationId       String?
   keyword            String?
   mediaId            String?
   mediaKind          String?
@@ -920,6 +1039,7 @@ model JourneyEvent {
   utmTerm            String?
   /// The person's link handle for this campaign (lib/spine/links.ts).
   slip               String?
+  /// A reported sale's amount, in the smallest unit of currency.
   valueCents         Int?
   currency           String?
   data               Json     @default("{}")
@@ -954,6 +1074,8 @@ model MemoryRow {
   statement          String
   /// For an owner's answer: the question it answers, in the asker's words.
   question           String?
+
+  // -- Validity
   validFrom          DateTime  @default(now())
   validTo            DateTime?
   recordedAt         DateTime  @default(now())
@@ -962,6 +1084,8 @@ model MemoryRow {
   supersededById     String?
   /// Who closed it (forget, superseded), when validTo is set.
   closedBy           String?
+
+  // -- Trust and provenance
   /// A to E, the ledger's trust tiers. A model's reading is E.
   tier               String
   /// none | stated | staff_agreed | asked_answered
@@ -980,6 +1104,8 @@ model MemoryRow {
   evidenceRefs       String[]  @default([])
   /// real_record | draft | creative | test
   sourceNature       String    @default("real_record")
+
+  // -- Handling
   /// ordinary | identifier | health | money | family
   sensitivity        String    @default("ordinary")
   /// client (true of the account or person) | job (only of one conversation)
@@ -1026,6 +1152,7 @@ model Escalation {
   answer             String?
   /// account | person | none
   rememberAs         String?
+  /// The MemoryRow the answer became, when it was remembered.
   memoryRowId        String?
   actorChain         Json
   producer           Json?
@@ -1043,6 +1170,10 @@ model Escalation {
   @@index([workspaceId, personId])
 }
 
+// ===========================================================================
+// 10. Account knowledge
+// ===========================================================================
+
 /// What an account knows (SDTS V5 31.5, the knowledge the assembler's third slot
 /// ranks): many sources per account. kind: "url" (llms.txt, a docs page or a
 /// sitemap), "git" (a file in a repository, read raw), "file" (an upload, kept
@@ -1058,13 +1189,14 @@ model KnowledgeSource {
   url                String?
   /// For kind "file": the MediaFile token of the upload.
   mediaToken         String?
+  enabled            Boolean   @default(true)
   /// "change": checked every hour by ETag, Last-Modified or hash; "schedule": every everyHours; "manual": only on refresh.
   refresh            String    @default("change")
   everyHours         Int       @default(24)
-  enabled            Boolean   @default(true)
   /// ok | error | pending
   status             String    @default("pending")
   lastError          String?
+  /// What the last fetch saw, to tell whether the content changed.
   etag               String?
   lastModified       String?
   contentHash        String?
@@ -1087,10 +1219,11 @@ model KnowledgeSource {
 
 /// One passage of a source's current version, with the link it came from.
 model KnowledgeChunk {
-  id                 String @id @default(cuid())
+  id                 String  @id @default(cuid())
   sourceId           String
   instagramAccountId String
   version            Int
+  /// Position within the source.
   ord                Int
   title              String
   body               String
@@ -1117,11 +1250,11 @@ model AccountSkill {
   body               String
   /// [{ name, content }]: files the instructions refer to.
   files              Json      @default("[]")
-  sourceUrl          String?
-  autoAccept         Boolean   @default(false)
   status             String    @default("live")
   version            Int       @default(1)
   contentHash        String
+  sourceUrl          String?
+  autoAccept         Boolean   @default(false)
   /// A newer version read from sourceUrl, waiting for the owner: { name, description, body, files, contentHash, fetchedAt }.
   pending            Json?
   etag               String?
@@ -1142,24 +1275,26 @@ model AccountSkill {
 /// it becomes a HeldAction for the owner (R3). credential is encrypted and
 /// never leaves this row except into the request header.
 model AccountTool {
-  id                 String    @id @default(cuid())
+  id                 String   @id @default(cuid())
   workspaceId        String
   instagramAccountId String
   name               String
   description        String
+  /// "http" or "mcp".
   kind               String
-  method             String    @default("GET")
+  method             String   @default("GET")
   url                String
-  inputSchema        Json      @default("{}")
+  inputSchema        Json     @default("{}")
   /// kind "mcp": [{ name, effect, description }]
-  allowedTools       Json      @default("[]")
-  effect             String    @default("read")
+  allowedTools       Json     @default("[]")
+  /// "read" or "write".
+  effect             String   @default("read")
   credential         String?
-  credentialHeader   String    @default("Authorization")
-  credentialPrefix   String    @default("Bearer ")
-  enabled            Boolean   @default(true)
+  credentialHeader   String   @default("Authorization")
+  credentialPrefix   String   @default("Bearer ")
+  enabled            Boolean  @default(true)
   addedBy            Json
-  createdAt          DateTime  @default(now())
+  createdAt          DateTime @default(now())
 
   account InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 

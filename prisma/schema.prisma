@@ -197,65 +197,76 @@ enum WorkspaceInvitationStatus {
 
 /// A connected Instagram professional account and its account-wide settings.
 model InstagramAccount {
-  id                    String    @id @default(cuid())
-  workspaceId           String
+  id                String    @id @default(cuid())
+  workspaceId       String
   /// Instagram's own id for the account (the id webhook entries carry).
-  instagramId           String    @unique
-  username              String
-  name                  String?
+  instagramId       String    @unique
+  username          String
+  name              String?
   /// Encrypted long-lived token, and when it runs out unless refreshed.
-  accessToken           String
-  tokenExpiresAt        DateTime?
+  accessToken       String
+  tokenExpiresAt    DateTime?
   /// Whether the account's webhook subscription is in place.
-  webhookSubscribed     Boolean   @default(false)
+  webhookSubscribed Boolean   @default(false)
 
   // -- Smart replies
   /// Smart replies: "who we are and how we talk", given to the model.
   brandVoice            String?
   /// "gemini" (default) or "claude"; claude only runs if the service has its own key.
-  smartProvider         String    @default("gemini")
+  smartProvider         String  @default("gemini")
   /// Most model calls per day for this account; past it, replies use the templates.
-  smartDailyLimit       Int       @default(200)
+  smartDailyLimit       Int     @default(200)
   /// Answer questions in the DMs that no campaign answers, from brandVoice only.
-  smartDmAnswersEnabled Boolean   @default(false)
+  smartDmAnswersEnabled Boolean @default(false)
   /// When the owner's input is needed (lib/person/escalate.ts), what the person hears meanwhile:
   /// "partial" (default): answer what it can and ask the one question that moves things on, never promising a person;
   /// "hold": send nothing, the drafted reply waits for the owner;
   /// "handoff": say a person will look at it, for accounts run by a team.
   /// Sensitive topics are always held unless this is "handoff".
-  escalationReply       String    @default("partial")
+  escalationReply       String  @default("partial")
 
   // -- DM inbox behaviour
   /// Sent once, the first time someone DMs the account and no campaign answers.
-  welcomeMessageEnabled Boolean   @default(false)
-  welcomeMessage        String?
+  welcomeMessageEnabled         Boolean  @default(false)
+  welcomeMessage                String?
   /// Sent when someone who wrote before sends a message no campaign answers; once a day per person.
-  defaultReplyMessage   String?
+  defaultReplyMessage           String?
+  /// "Thanks for following": sent once when someone already talking to the
+  /// account (24-hour window open) starts following. Meta sends no follow
+  /// event, so the worker asks Instagram (is_user_follow_business).
+  followThanksEnabled           Boolean  @default(false)
+  followThanksMessage           String?
+  /// UNOFFICIAL, off by default: an outside collector may report new followers
+  /// (Meta's API never names them) for a welcome the owner sends BY HAND.
+  /// Switching it on carries account risk: Meta may restrict accounts that use
+  /// outside collectors.
+  unofficialFollowerFeedEnabled Boolean  @default(false)
   /// Up to 4 { question, answer } pairs. The questions are set on Instagram
   /// through the API; the answers live here and go out when one is tapped.
-  iceBreakers           Json      @default("[]")
+  iceBreakers                   Json     @default("[]")
   /// Up to 5 { title, answer?, url? } items in the DM menu (Meta's persistent menu).
-  persistentMenu        Json      @default("[]")
+  persistentMenu                Json     @default("[]")
   /// Posts (shortcodes, as in instagram.com/p/<code>) no campaign may answer: the owner replies there by hand.
-  excludedPostCodes     String[]  @default([])
+  excludedPostCodes             String[] @default([])
 
   // -- Leads and integrations
   /// How the resource email looks when a lead leaves an email address.
-  leadEmailFromName     String?
-  leadEmailLogoUrl      String?
-  leadEmailColor        String?
+  leadEmailFromName  String?
+  leadEmailLogoUrl   String?
+  leadEmailColor     String?
   /// POSTed a JSON event for every DM sent and lead captured (Zapier, Make, Sheets).
-  outgoingWebhookUrl    String?
+  outgoingWebhookUrl String?
   /// Conversions API: the Meta dataset (pixel) id and its token (encrypted). Lead and Purchase events go there.
-  capiDatasetId         String?
-  capiAccessToken       String?
+  capiDatasetId      String?
+  capiAccessToken    String?
 
-  connectedAt           DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  connectedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contacts          Contact[]
   followerSnapshots FollowerSnapshot[]
+  newFollowers      NewFollower[]
   automations       Automation[]
   smartReplies      SmartReply[]
   leads             Lead[]
@@ -289,6 +300,11 @@ model Contact {
   lastInboundAt            DateTime?
   /// When the account's default reply last went to this person (at most once a day).
   lastDefaultReplyAt       DateTime?
+  /// Instagram's last answer to "does this person follow you?" (null: never asked or not returned).
+  followsBusiness          Boolean?
+  followCheckedAt          DateTime?
+  /// When the "thanks for following" DM went out: once per person, ever.
+  followThankedAt          DateTime?
   /// Waiting for this person to type an email or phone for this campaign.
   awaitingLeadAutomationId String?
   awaitingLeadAttempts     Int       @default(0)
@@ -303,6 +319,28 @@ model Contact {
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, igsid])
+  @@index([instagramAccountId, lastInboundAt])
+}
+
+/// A new follower an outside, unofficial collector reported; only accepted
+/// while the account's unofficialFollowerFeedEnabled is on. Meta's API never
+/// names new followers, so these rows are the owner's to-do list for a welcome
+/// sent by hand.
+model NewFollower {
+  id                 String    @id @default(cuid())
+  instagramAccountId String
+  username           String
+  detectedAt         DateTime  @default(now())
+  /// Free text naming the collector ("browser-export", "phone", ...).
+  source             String
+  /// QUEUED until the owner marks it SENT (welcomed by hand) or SKIPPED.
+  status             String    @default("QUEUED")
+  handledAt          DateTime?
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, username])
+  @@index([instagramAccountId, status])
 }
 
 /// An account's follower total for one day. Instagram keeps only about 30
@@ -332,140 +370,140 @@ model FollowerSnapshot {
 /// A campaign: what triggers it (a keyword under a post, a DM, a story, a Live,
 /// a ref link or an ad) and what it sends back.
 model Automation {
-  id                         String    @id @default(cuid())
-  workspaceId                String
-  instagramAccountId         String
-  name                       String
-  goal                       String?
-  isActive                   Boolean   @default(true)
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  name               String
+  goal               String?
+  isActive           Boolean   @default(true)
   /// Recently deleted: kept 30 days so a person or an agent can restore it, then purged.
-  deletedAt                  DateTime?
+  deletedAt          DateTime?
 
   // -- Trigger: comments on a post
-  postId                     String?
-  postUrl                    String?
+  postId                 String?
+  postUrl                String?
   /// Waiting to attach to the account's next reel (cron attach-next-reel).
-  pendingNextReel            Boolean   @default(false)
-  matchAnyPost               Boolean   @default(false)
+  pendingNextReel        Boolean   @default(false)
+  matchAnyPost           Boolean   @default(false)
   /// Armed ahead of a post on "any post": only posts published after postsAfter,
   /// and (when set) only posts whose caption carries one of the keywords, so the
   /// word appearing by chance under an older post never fires it.
-  postsAfter                 DateTime?
-  captionMustHaveKeyword     Boolean   @default(false)
+  postsAfter             DateTime?
+  captionMustHaveKeyword Boolean   @default(false)
 
   // -- Keyword matching
-  keywords                   String[]
-  matchAnyWord               Boolean   @default(false)
-  wholeWordMatch             Boolean   @default(true)
+  keywords       String[]
+  matchAnyWord   Boolean  @default(false)
+  wholeWordMatch Boolean  @default(true)
 
   // -- Other triggers
   /// Also fire on a DM whose text matches the keywords. Independent of the post
   /// trigger: a DM has no media, so postId and matchAnyPost do not apply.
-  dmTriggerEnabled           Boolean   @default(false)
+  dmTriggerEnabled           Boolean  @default(false)
   /// Fire on a reply to one of the account's stories (keywords apply).
-  storyReplyTriggerEnabled   Boolean   @default(false)
+  storyReplyTriggerEnabled   Boolean  @default(false)
   /// Fire when someone mentions the account in their own story (no words to match).
-  storyMentionTriggerEnabled Boolean   @default(false)
+  storyMentionTriggerEnabled Boolean  @default(false)
   /// Fire on a comment during an Instagram Live (keywords apply).
-  liveCommentsEnabled        Boolean   @default(false)
+  liveCommentsEnabled        Boolean  @default(false)
   /// Fire when an ig.me/m/<username>?ref=<refKey> link opens a conversation.
   refKey                     String?
   /// Fire on a Click-to-Instagram-Direct ad; adIds empty = any ad.
-  adTriggerEnabled           Boolean   @default(false)
-  adIds                      String[]  @default([])
+  adTriggerEnabled           Boolean  @default(false)
+  adIds                      String[] @default([])
   /// Rewind: the sweep also answers matching comments already on the post, back
   /// to Meta's 7-day private-reply limit, and clears this once they are done.
-  rewindPending              Boolean   @default(false)
+  rewindPending              Boolean  @default(false)
 
   // -- The DM
-  dmMessage                  String
+  dmMessage               String
   /// A/B: other versions of dmMessage, picked at random per person; DmLog.variant
   /// records which one went (0 = dmMessage).
-  dmMessageVariants          String[]  @default([])
+  dmMessageVariants       String[] @default([])
   /// Files sent with a message: [{ type: image|video|audio|file, url, name }].
   /// A comment's private reply takes only text, so on a comment these go once
   /// the person taps a button (lib/media.ts). Same shape for every *Attachments.
-  dmAttachments              Json      @default("[]")
-  attachmentButtonLabel      String?
+  dmAttachments           Json     @default("[]")
+  attachmentButtonLabel   String?
   /// A card or a swipeable gallery after the link: [{ title, subtitle, imageUrl, url, buttonLabel }].
-  dmCards                    Json      @default("[]")
-  linkButtonLabel            String?
+  dmCards                 Json     @default("[]")
+  linkButtonLabel         String?
   /// An opening DM with a button; the main DM goes when it is tapped.
-  openingDmEnabled           Boolean   @default(false)
-  openingDmMessage           String?
-  openingDmButtonLabel       String?
-  openingDmAttachments       Json      @default("[]")
+  openingDmEnabled        Boolean  @default(false)
+  openingDmMessage        String?
+  openingDmButtonLabel    String?
+  openingDmAttachments    Json     @default("[]")
   /// Ask the person to follow the account before the link is sent.
-  requireFollow              Boolean   @default(false)
-  followPromptMessage        String?
-  followPromptButtonLabel    String?
+  requireFollow           Boolean  @default(false)
+  followPromptMessage     String?
+  followPromptButtonLabel String?
 
   // -- Conditions and steps before the DM
   /// { type: "tag" | "field", key, value? }. People who don't match get
   /// conditionElseMessage instead (or nothing when it is empty).
-  condition                  Json?
-  conditionElseMessage       String?
+  condition            Json?
+  conditionElseMessage String?
   /// An HTTP step before the DM: POST the contact to this URL, store the answer's
   /// "value" in contact field httpStepField, usable as {field.<name>} in the DM.
-  httpStepUrl                String?
-  httpStepField              String?
+  httpStepUrl          String?
+  httpStepField        String?
   /// Free-to-paid: the DM goes while the free window is open (before freeUntil
   /// and under freeClaimsCap sent DMs); after that the keyword is answered with
   /// paidDmMessage (paid link and commenter code). lib/free-window.ts
-  freeUntil                  DateTime?
-  freeClaimsCap              Int?
-  paidDmMessage              String?
+  freeUntil            DateTime?
+  freeClaimsCap        Int?
+  paidDmMessage        String?
 
   // -- After the DM
-  followUpEnabled            Boolean   @default(false)
-  followUpMessage            String?
+  followUpEnabled      Boolean  @default(false)
+  followUpMessage      String?
   /// Minutes after the link is delivered before the follow-up goes; 0 = at once.
-  followUpDelayMinutes       Int       @default(0)
-  followUpAttachments        Json      @default("[]")
+  followUpDelayMinutes Int      @default(0)
+  followUpAttachments  Json     @default("[]")
   /// Further follow-ups: [{ delayMinutes, message }], each delay counted from
   /// the message before it. All stay inside the 24-hour window, and the
   /// sequence stops when the person writes back.
-  followUpSteps              Json      @default("[]")
-  followUpStopOnReply        Boolean   @default(true)
+  followUpSteps        Json     @default("[]")
+  followUpStopOnReply  Boolean  @default(true)
   /// Quick-reply buttons right after the link: a question and up to 13
   /// { title, reply } buttons; a tap gets that reply.
-  quickReplyQuestion         String?
-  quickReplies               Json      @default("[]")
+  quickReplyQuestion   String?
+  quickReplies         Json     @default("[]")
   /// Ask for an email or phone number before sending the link, and keep it.
-  leadCaptureEnabled         Boolean   @default(false)
-  leadCaptureType            String    @default("email")
-  leadCapturePrompt          String?
+  leadCaptureEnabled   Boolean  @default(false)
+  leadCaptureType      String   @default("email")
+  leadCapturePrompt    String?
   /// Tags added to and removed from the contact when this campaign answers them.
-  addTags                    String[]  @default([])
-  removeTags                 String[]  @default([])
+  addTags              String[] @default([])
+  removeTags           String[] @default([])
 
   // -- Public reply under the comment
-  publicReplyEnabled         Boolean   @default(false)
-  publicReplyMessage         String?
+  publicReplyEnabled      Boolean  @default(false)
+  publicReplyMessage      String?
   /// Replies to pick from; when set they replace publicReplyMessage, and a
   /// model-written reply falls back to them.
-  publicReplyMessages        String[]  @default([])
+  publicReplyMessages     String[] @default([])
   /// Write each public reply with the model: short, personal, about the post,
   /// never repeated on it.
-  smartPublicReplyEnabled    Boolean   @default(false)
+  smartPublicReplyEnabled Boolean  @default(false)
 
   // -- Smart replies
   /// Read each comment, forgive typos, answer sentences and questions in the
   /// account's voice, ignore spam and abuse.
-  smartRepliesEnabled        Boolean   @default(false)
-  smartResourceDescription   String?
+  smartRepliesEnabled      Boolean @default(false)
+  smartResourceDescription String?
   /// The first N model-written replies wait for a tap in the inbox; 0 sends at once.
-  smartApprovalFirstN        Int       @default(10)
+  smartApprovalFirstN      Int     @default(10)
 
   // -- Attribution and reporting
   /// utm_campaign and utm_content put on every link this campaign sends (the
   /// reel's keyword and the placement, e.g. "start" / "reel-intro"). Empty: the
   /// keyword and the campaign id. Tags already on a link always win.
-  utmCampaign                String?
-  utmContent                 String?
+  utmCampaign        String?
+  utmContent         String?
   /// The public results page: /reports/<reportShareSlug>.
-  reportShareSlug            String?   @unique
-  reportShareEnabled         Boolean   @default(true)
+  reportShareSlug    String? @unique
+  reportShareEnabled Boolean @default(true)
 
   /// Set only by POST /api/service/capture-flows (the service-token route). The
   /// caller derives it from the flow's identity (portfolio, account, mechanic,
@@ -473,10 +511,10 @@ model Automation {
   /// armed instead of arming a second trigger on the same word. Null for every
   /// campaign made in the dashboard; PostgreSQL treats nulls in a unique index
   /// as distinct, so those rows never collide.
-  serviceIdempotencyKey      String?
+  serviceIdempotencyKey String?
 
-  createdAt                  DateTime  @default(now())
-  updatedAt                  DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
@@ -867,7 +905,7 @@ model IdempotencyRecord {
 
 /// A signed webhook endpoint: Slipnote POSTs events to it.
 model WebhookEndpoint {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   workspaceId String
   url         String
   /// Encrypted with the token key (lib/meta/oauth encryptToken).
@@ -875,8 +913,8 @@ model WebhookEndpoint {
   /// The event types it receives.
   events      String[]
   description String?
-  active      Boolean   @default(true)
-  createdAt   DateTime  @default(now())
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
 
   workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]
@@ -1066,7 +1104,7 @@ model JourneyEvent {
 /// owner's answers and rulings). instagramAccountId is the brand the row was
 /// learned on: the context for one account never loads another's rows.
 model MemoryRow {
-  id                 String    @id @default(cuid())
+  id                 String  @id @default(cuid())
   workspaceId        String
   instagramAccountId String
   personId           String?
@@ -1079,48 +1117,48 @@ model MemoryRow {
   question           String?
 
   // -- Validity
-  validFrom          DateTime  @default(now())
-  validTo            DateTime?
-  recordedAt         DateTime  @default(now())
+  validFrom      DateTime  @default(now())
+  validTo        DateTime?
+  recordedAt     DateTime  @default(now())
   /// State-like kinds only (state, intent, open_question): when it stops being loaded.
-  expiresAt          DateTime?
-  supersededById     String?
+  expiresAt      DateTime?
+  supersededById String?
   /// Who closed it (forget, superseded), when validTo is set.
-  closedBy           String?
+  closedBy       String?
 
   // -- Trust and provenance
   /// A to E, the ledger's trust tiers. A model's reading is E.
-  tier               String
+  tier         String
   /// none | stated | staff_agreed | asked_answered
-  confirmation       String    @default("none")
+  confirmation String   @default("none")
   /// The words it rests on, quoted.
-  quoteRef           String?
+  quoteRef     String?
   /// { kind, ref }: who it is about or for.
-  principal          Json?
+  principal    Json?
   /// SDTS V5 29.4: [{ kind, ref, displayName, via, verified }], current actor first.
-  actorChain         Json
+  actorChain   Json
   /// origin.producer when a model wrote the words: { provider, model, promptVersion }.
-  producer           Json?
+  producer     Json?
   /// What the writing turn read beyond this account: [{ kind, ref }]. Null = unknown.
-  chainOfRead        Json?
+  chainOfRead  Json?
   /// JourneyEvent ids or Escalation ids it rests on.
-  evidenceRefs       String[]  @default([])
+  evidenceRefs String[] @default([])
   /// real_record | draft | creative | test
-  sourceNature       String    @default("real_record")
+  sourceNature String   @default("real_record")
 
   // -- Handling
   /// ordinary | identifier | health | money | family
-  sensitivity        String    @default("ordinary")
+  sensitivity String    @default("ordinary")
   /// client (true of the account or person) | job (only of one conversation)
-  scope              String    @default("client")
+  scope       String    @default("client")
   /// none | awaiting-person | quarantined | withheld
-  hold               String    @default("none")
-  holdBy             String?
-  holdAt             DateTime?
+  hold        String    @default("none")
+  holdBy      String?
+  holdAt      DateTime?
   /// The consent and purpose check at the door: { purpose, allowed, ruleRef }.
-  consent            Json      @default("{}")
+  consent     Json      @default("{}")
   /// sha256 of the words and scope (the envelope's payloadHash).
-  payloadHash        String
+  payloadHash String
 
   @@index([workspaceId, personId, validTo])
   @@index([instagramAccountId, layer, hold])

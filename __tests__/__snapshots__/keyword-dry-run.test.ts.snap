@@ -4,7 +4,6 @@ exports[`scripts/keyword-dry-run.ts > fails when a comment that should not match
 "
 post
   "post"                       exact
-  "post"                       exact
   "Post"                       exact
   "post!"                      exact
   "post 🙏"                    exact
@@ -59,7 +58,7 @@ GO
   "GO."                        exact
   "gooo"                       typo (smart replies on)
   "g"                          no match
-  "goundefined"                no match
+  "og"                         no match
   "I want the go one"          exact
   "gos"                        no match
   "great post"                 no match
@@ -68,7 +67,6 @@ GO
 Build
   "Build"                      exact
   "build"                      exact
-  "Build"                      exact
   "Build!"                     exact
   "Build 🙏"                   exact
   "🔥build🔥"                  exact

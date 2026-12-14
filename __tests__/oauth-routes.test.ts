@@ -35,4 +35,12 @@ describe("POST /api/oauth/register", () => {
     expect((await read(await register.POST(post("/api/oauth/register", "{nope")))).status).toBe(400);
     expect(m.registerClient).toHaveBeenCalledWith({});
   });
+
+  it("reads a JSON body that isn't an object as empty, instead of failing with a 500", async () => {
+    m.registerClient.mockImplementation(async (body: { redirect_uris?: unknown }) => (body.redirect_uris ? { client_id: "c1" } : { error: "invalid_redirect_uri" }));
+    for (const body of ["null", "42", '"text"']) {
+      expect((await read(await register.POST(post("/api/oauth/register", body)))).status).toBe(400);
+    }
+    expect(m.registerClient.mock.calls).toEqual([[{}], [{}], [{}]]);
+  });
 });

@@ -111,4 +111,15 @@ describe("automations.import", () => {
     const parsed = importSchema.parse({ instagramAccountId: "a", campaigns: [{ postId: "p", keywords: ["k"], dmMessage: "x" }] });
     expect(parsed.campaigns[0]).toEqual({ postId: "p", keywords: ["k"], dmMessage: "x", wholeWordMatch: true, isActive: true });
   });
+
+  it("keeps only web links as the post URL", async () => {
+    await POST(ctx(), {
+      instagramAccountId: "acc1",
+      campaigns: ["javascript:alert(1)", "not a url", "", "http://ig.test/p/9"].map((postUrl, i) => ({
+        postId: `q${i}`, keywords: ["K"], dmMessage: "x", postUrl,
+      })),
+    });
+    expect(creates().map((q) => (q as { data: { postUrl: unknown } }).data.postUrl)).toEqual([null, null, null, "http://ig.test/p/9"]);
+  });
 });
+

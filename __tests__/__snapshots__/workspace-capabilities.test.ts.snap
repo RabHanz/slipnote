@@ -36,7 +36,7 @@ exports[`workspace capabilities > keep every name, tool, description, scope, rou
       "readOnlyHint": false,
     },
     "area": "Team",
-    "description": "Email an invitation to join this workspace as an admin or member. Agents get a hold to confirm first, since it grants access.",
+    "description": "Invite someone to join this workspace as an admin or member. Nothing is emailed: the invitation's link (inviteUrl in the member list) is for you to send them. Agents get a hold to confirm first, since it grants access.",
     "entity": true,
     "feature": "team_seats",
     "hold": true,
@@ -274,6 +274,6 @@ exports[`workspace capabilities > keep every name, tool, description, scope, rou
 
 exports[`workspace capabilities > previews an invitation 1`] = `
 {
-  "action": "Email an invitation to a@b.co to join as ADMIN",
+  "action": "Invite a@b.co to join as ADMIN (you send them the link)",
 }
 `;

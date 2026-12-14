@@ -1,15 +1,15 @@
-import { z } from "zod";
+import * as z from "zod";
 import { prisma } from "@/lib/db/client";
-import { identitiesOf, resolvePerson, type Identity } from "./person";
 import { isSlip } from "./links";
+import { identitiesOf, resolvePerson, type Identity } from "./person";
 import { recordEvent } from "./record";
 import { TRIGGER_TYPES, type EventActor } from "./types";
 
 /**
- * What happened after the click, reported back by the owner's site or CRM:
- * an email signup, a qualified lead, a purchase. The join key is the slip
- * (`sn_ref` on the link); an email works when the slip was lost on the way.
- * This is what puts revenue on a post and a keyword.
+ * What happened after the click, reported back by the owner's site or CRM: an
+ * email signup, a qualified lead, a purchase. It joins the person by their
+ * slip (`sn_ref` on the link) when it came back, else by the email, and is
+ * what puts revenue on a post and a keyword.
  */
 export const conversionInput = z.object({
   kind: z.enum(["email", "lead", "purchase", "booking", "other"]),
@@ -24,52 +24,75 @@ export const conversionInput = z.object({
   occurred_at: z.string().datetime().optional(),
   name: z.string().max(200).optional(),
   utm: z
-    .object({ source: z.string().max(200), medium: z.string().max(200), campaign: z.string().max(200), content: z.string().max(200), term: z.string().max(200) })
+    .object({
+      source: z.string().max(200),
+      medium: z.string().max(200),
+      campaign: z.string().max(200),
+      content: z.string().max(200),
+      term: z.string().max(200),
+    })
     .partial()
     .optional(),
 });
 export type ConversionInput = z.infer<typeof conversionInput>;
 
+type KnownContact = { instagramAccountId: string; igsid: string };
+type MatchedBy = "slip" | "contact" | "email" | "none";
+
+/** Where the slip was issued: the person, account, campaign and event the conversion hangs from. */
+async function slipIssue(workspaceId: string, ref: string | undefined) {
+  if (!isSlip(ref)) return null;
+  return prisma.journeyEvent.findFirst({
+    where: { workspaceId, type: "slip.issued", slip: ref },
+    select: { key: true, personId: true, instagramAccountId: true, automationId: true },
+  });
+}
+
+/**
+ * The person who converted. The email they used on the site is one more name
+ * for them; if it already belonged to someone else here, the two are the same
+ * person and resolvePerson folds them together.
+ */
+async function converter(workspaceId: string, slipPersonId: string | null, contact: KnownContact | undefined, emailIds: Identity[]) {
+  let personId = slipPersonId ?? (contact ? await resolvePerson(workspaceId, identitiesOf(contact)) : null);
+  if (emailIds.length === 0) return personId;
+  // One identity the person already has, so the email joins them rather than starting someone new.
+  const theirs = personId
+    ? await prisma.personIdentity.findFirst({ where: { workspaceId, personId }, select: { kind: true, value: true } })
+    : null;
+  personId = (await resolvePerson(workspaceId, theirs ? [theirs as Identity, ...emailIds] : emailIds)) ?? personId;
+  return personId;
+}
+
+/** With no slip, the person's latest comment or DM that set a campaign off gets the credit. */
+async function latestTrigger(workspaceId: string, personId: string) {
+  return prisma.journeyEvent.findFirst({
+    where: { workspaceId, personId, type: { in: TRIGGER_TYPES } },
+    orderBy: { occurredAt: "desc" },
+    select: { key: true, instagramAccountId: true },
+  });
+}
+
 export async function recordConversion(
   workspaceId: string,
   input: ConversionInput,
   actor: EventActor,
-  /** The caller already knows the Instagram contact (the service purchase route). */
-  contact?: { instagramAccountId: string; igsid: string }
+  /** The Instagram contact, when the caller already knows it (the service purchase route). */
+  contact?: KnownContact
 ) {
-  const slipEvent = isSlip(input.ref)
-    ? await prisma.journeyEvent.findFirst({
-        where: { workspaceId, type: "slip.issued", slip: input.ref },
-        select: { key: true, personId: true, instagramAccountId: true, automationId: true },
-      })
-    : null;
-
-  // The email they used on the site is one more name for the person who commented; if that email
-  // already belonged to someone else here, the two are the same person and are folded together.
+  const slip = await slipIssue(workspaceId, input.ref);
   const emailIds = identitiesOf({ email: input.email });
-  const knownByEmail =
+  // Read before the person is resolved, which adds the email: this asks whether someone here already had it.
+  const emailWasKnown =
     emailIds.length > 0
-      ? await prisma.personIdentity.findFirst({ where: { workspaceId, kind: "email", value: emailIds[0].value }, select: { id: true } })
-      : null;
-  let personId = slipEvent?.personId ?? (contact ? await resolvePerson(workspaceId, identitiesOf(contact)) : null);
-  if (emailIds.length > 0) {
-    const known = personId
-      ? await prisma.personIdentity.findFirst({ where: { workspaceId, personId }, select: { kind: true, value: true } })
-      : null;
-    personId = (await resolvePerson(workspaceId, [...(known ? [known as Identity] : []), ...emailIds])) ?? personId;
-  }
-  const matchedBy = slipEvent ? "slip" : contact ? "contact" : knownByEmail ? "email" : "none";
-  // No slip: credit the person's latest trigger on Instagram, if they have one.
-  const lastTrigger =
-    !slipEvent && personId
-      ? await prisma.journeyEvent.findFirst({
-          where: { workspaceId, personId, type: { in: TRIGGER_TYPES } },
-          orderBy: { occurredAt: "desc" },
-          select: { key: true, instagramAccountId: true },
-        })
-      : null;
+      ? Boolean(await prisma.personIdentity.findFirst({ where: { workspaceId, kind: "email", value: emailIds[0].value }, select: { id: true } }))
+      : false;
+  const personId = await converter(workspaceId, slip?.personId ?? null, contact, emailIds);
+  const matchedBy: MatchedBy = slip ? "slip" : contact ? "contact" : emailWasKnown ? "email" : "none";
+  const trigger = !slip && personId ? await latestTrigger(workspaceId, personId) : null;
 
-  const result = await recordEvent({
+  const { utm } = input;
+  const recorded = await recordEvent({
     workspaceId,
     type: "conversion.recorded",
     key: `conv:${input.source}:${input.external_id}`,
@@ -77,19 +100,19 @@ export async function recordConversion(
     actor,
     origin: "api",
     personId,
-    instagramAccountId: slipEvent?.instagramAccountId ?? lastTrigger?.instagramAccountId ?? null,
-    automationId: slipEvent?.automationId ?? null,
-    parentKey: slipEvent?.key ?? lastTrigger?.key ?? null,
-    slip: slipEvent ? input.ref : null,
-    // Tags the site saw on arrival fill what the chain does not already say.
-    utmSource: input.utm?.source ?? null,
-    utmMedium: input.utm?.medium ?? null,
-    utmCampaign: input.utm?.campaign ?? null,
-    utmContent: input.utm?.content ?? null,
-    utmTerm: input.utm?.term ?? null,
+    instagramAccountId: slip?.instagramAccountId ?? trigger?.instagramAccountId ?? null,
+    automationId: slip?.automationId ?? null,
+    parentKey: slip?.key ?? trigger?.key ?? null,
+    slip: slip ? input.ref : null,
+    // The tags the site saw on arrival fill in what the chain doesn't already say.
+    utmSource: utm?.source ?? null,
+    utmMedium: utm?.medium ?? null,
+    utmCampaign: utm?.campaign ?? null,
+    utmContent: utm?.content ?? null,
+    utmTerm: utm?.term ?? null,
     valueCents: input.value_cents ?? null,
     currency: input.currency?.toUpperCase() ?? null,
     data: { kind: input.kind, source: input.source, external_id: input.external_id, name: input.name ?? null, matched_by: matchedBy },
   });
-  return { recorded: result?.created ?? false, event_id: result?.id ?? null, matched_by: matchedBy };
+  return { recorded: recorded?.created ?? false, event_id: recorded?.id ?? null, matched_by: matchedBy };
 }

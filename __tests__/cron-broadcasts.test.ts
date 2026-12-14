@@ -34,6 +34,15 @@ describe("GET /api/cron/broadcasts", () => {
     expect(m.findMany).not.toHaveBeenCalled();
   });
 
+  it("refuses everyone when no secret is configured, even 'Bearer undefined'", async () => {
+    vi.stubEnv("CRON_SECRET", "");
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    for (const auth of [undefined, "Bearer undefined", "Bearer ", "Bearer null"]) expect((await tick(auth)).status).toBe(401);
+    vi.stubEnv("CRON_SECRET", undefined);
+    vi.stubEnv("NEXTAUTH_SECRET", undefined);
+    expect((await tick("Bearer undefined")).status).toBe(401);
+  });
+
   it("falls back to NEXTAUTH_SECRET when there is no CRON_SECRET", async () => {
     vi.stubEnv("CRON_SECRET", "");
     expect((await tick("Bearer auth-s")).status).toBe(200);

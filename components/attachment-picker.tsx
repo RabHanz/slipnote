@@ -29,6 +29,10 @@ async function uploadFile(file: File): Promise<{ attachment: Attachment } | { er
   }
 }
 
+/** Where the picker is: waiting for a file, uploading one, or showing why the last one didn't go. */
+type PickerState = { uploading: false; error: string | null } | { uploading: true; error: null };
+const IDLE: PickerState = { uploading: false, error: null };
+
 function AttachedFile({ file, onRemove }: { file: Attachment; onRemove: () => void }) {
   return (
     <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
@@ -58,8 +62,7 @@ export default function AttachmentPicker({
   label?: string;
 }) {
   const chooser = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [{ uploading, error }, setState] = useState<PickerState>(IDLE);
 
   /** Empty the chooser, so picking the same file again still counts as a change. */
   const resetChooser = () => {
@@ -69,16 +72,18 @@ export default function AttachmentPicker({
   async function attach(file: File) {
     const refused = rejectReason(file.name, file.size);
     if (refused) {
-      setError(refused);
+      setState({ uploading: false, error: refused });
       resetChooser();
       return;
     }
-    setUploading(true);
-    setError(null);
+    setState({ uploading: true, error: null });
     const uploaded = await uploadFile(file);
-    if ("error" in uploaded) setError(uploaded.error);
-    else onChange([...value, uploaded.attachment]);
-    setUploading(false);
+    if ("error" in uploaded) {
+      setState({ uploading: false, error: uploaded.error });
+    } else {
+      setState(IDLE);
+      onChange([...value, uploaded.attachment]);
+    }
     resetChooser();
   }
 

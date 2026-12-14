@@ -134,3 +134,67 @@ describe("incrementDMCounter", () => {
     expect(count).toBe(51);
   });
 });
+
+describe("reserveDMSlot, exact results", () => {
+  const blocked = { allowed: false, remainingDMs: 0, reserved: false };
+
+  it("reserves against one key per account, with the cap and a one-hour window", async () => {
+    mockEval.mockResolvedValue([1, 1, RATE_LIMIT_MAX - 1]);
+    expect(await reserveDMSlot("17841")).toEqual({
+      allowed: true,
+      currentCount: 1,
+      remainingDMs: RATE_LIMIT_MAX - 1,
+      shouldRequeue: false,
+      requeueDelayMs: 0,
+      shouldSkip: false,
+      reserved: true,
+    });
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    const [script, keys, key, max, ttl] = mockEval.mock.calls[0];
+    expect([keys, key, max, ttl]).toEqual([1, "rate:dm:17841", 750, 3600]);
+    expect(script).toMatch(/INCR/);
+    expect(script).toMatch(/EXPIRE/);
+  });
+
+  it("asks for a 30-minute requeue on attempts 0 to 2", async () => {
+    mockEval.mockResolvedValue([0, RATE_LIMIT_MAX, 0]);
+    for (const attempt of [0, 1, 2]) {
+      expect(await reserveDMSlot("a", attempt)).toEqual({
+        ...blocked,
+        currentCount: RATE_LIMIT_MAX,
+        shouldRequeue: true,
+        requeueDelayMs: 30 * 60 * 1000,
+        shouldSkip: false,
+      });
+    }
+  });
+
+  it("gives up from attempt 3 on", async () => {
+    mockEval.mockResolvedValue([0, "751", "0"]);
+    for (const attempt of [3, 7]) {
+      expect(await reserveDMSlot("a", attempt)).toEqual({
+        ...blocked,
+        currentCount: 751,
+        shouldRequeue: false,
+        requeueDelayMs: 0,
+        shouldSkip: true,
+      });
+    }
+  });
+
+  it("treats an unreadable script answer as a refusal", async () => {
+    mockEval.mockResolvedValue(null);
+    expect(await reserveDMSlot("a")).toEqual({
+      ...blocked,
+      currentCount: 0,
+      shouldRequeue: true,
+      requeueDelayMs: 30 * 60 * 1000,
+      shouldSkip: false,
+    });
+  });
+
+  it("passes a Redis error through to the caller", async () => {
+    mockEval.mockRejectedValue(new Error("connection lost"));
+    await expect(reserveDMSlot("a")).rejects.toThrow("connection lost");
+  });
+});

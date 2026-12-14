@@ -52,7 +52,6 @@ describe("health route", () => {
   it("is degraded with 503 and says which part failed", async () => {
     m.db = new Error("db down");
     m.ping = "LOADING";
-    m.counts = "boom";
     m.counts = Promise.reject("not an error");
     (m.counts as Promise<unknown>).catch(() => {});
     m.worker = new Error("redis gone");
@@ -87,4 +86,22 @@ describe("health route", () => {
     expect(body.checks.redis).toEqual({ status: "error", detail: "Redis check failed" });
     expect(body.checks.worker.error).toBe("Worker check failed");
   });
+
+  it("fails a check that doesn't answer within five seconds instead of hanging", async () => {
+    vi.useFakeTimers();
+    try {
+      m.ping = new Promise(() => {});
+      m.worker = new Promise(() => {});
+      const pending = check();
+      await vi.advanceTimersByTimeAsync(5000);
+      const { status, body } = await pending;
+      expect(status).toBe(503);
+      expect(body.checks.redis).toEqual({ status: "error", detail: "Redis check timed out after 5 s" });
+      expect(body.checks.worker).toEqual({ healthy: false, heartbeat: null, ageMs: null, error: "Worker check timed out after 5 s" });
+      expect(body.checks.database).toEqual({ status: "ok" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+

@@ -107,14 +107,14 @@ describe("runCapability", () => {
   });
 
   it("checks the plan before the input, for people too", async () => {
-    m.caps[0] = cap({ feature: "agents" } as Partial<Capability>);
+    m.caps[0] = cap({ feature: "integrations" } as Partial<Capability>);
     m.workspaceHas.mockResolvedValue(false);
     expect(await refusal(runCapability("t.write", person, { name: "x" }))).toMatchObject({
       code: "plan_required",
       message: "Your plan does not include this feature.",
-      details: { feature: "agents" },
+      details: { feature: "integrations" },
     });
-    expect(m.workspaceHas).toHaveBeenCalledWith("w1", "agents");
+    expect(m.workspaceHas).toHaveBeenCalledWith("w1", "integrations");
   });
 
   it("trims the reason, caps it at 280, and lets a person write without one", async () => {

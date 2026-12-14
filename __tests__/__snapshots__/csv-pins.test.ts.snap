@@ -1,0 +1,109 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`parseCsv pins > parses each case the same way 1`] = `
+{
+  "blank first line": [
+    {
+      "": "a",
+    },
+    {
+      "": "1",
+    },
+  ],
+  "bom": [
+    {
+      "dm_message": "y",
+      "keywords": "x",
+    },
+  ],
+  "carriage returns only": [
+    {
+      "a": "1",
+      "b": "2",
+    },
+    {
+      "a": "3",
+      "b": "4",
+    },
+  ],
+  "duplicate header, last wins": [
+    {
+      "a": "2",
+    },
+  ],
+  "extra cells": [
+    {
+      "a": "1",
+      "b": "2",
+    },
+  ],
+  "header only": [],
+  "missing cells": [
+    {
+      "a": "1",
+      "b": "",
+      "c": "",
+    },
+  ],
+  "newline in quoted header": [
+    {
+      "a
+b": "1",
+      "c": "2",
+    },
+  ],
+  "only blank lines": [],
+  "quote after a space": [
+    {
+      "a": "x",
+      "b": "y,z",
+    },
+  ],
+  "quote mid-field": [
+    {
+      "a": "abc,de",
+      "b": "f",
+    },
+  ],
+  "quoted empty": [
+    {
+      "a": "",
+      "b": "x",
+    },
+  ],
+  "row of commas": [
+    {
+      "a": "",
+      "b": "",
+    },
+    {
+      "a": "1",
+      "b": "2",
+    },
+  ],
+  "spaced headers": [
+    {
+      "keywords": "b",
+      "name": "a",
+    },
+  ],
+  "trailing newline": [
+    {
+      "a": "1",
+    },
+  ],
+  "unclosed quote": [
+    {
+      "a": "x,y
+1,2",
+      "b": "",
+    },
+  ],
+  "whitespace-only line": [
+    {
+      "a": "1",
+      "b": "2",
+    },
+  ],
+}
+`;

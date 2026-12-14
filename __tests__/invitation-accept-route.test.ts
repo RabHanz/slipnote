@@ -100,4 +100,22 @@ describe("accept invitation", () => {
     const accepted = m.writes.find(([k]) => String(k).startsWith("invitation.update"));
     expect((accepted![1] as { data: unknown }).data).toEqual({ status: "ACCEPTED", acceptedAt: NOW });
   });
+
+  it("never changes the role of the workspace's owner", async () => {
+    m.ownerOf = ["w1"];
+    expect((await accept()).status).toBe(200);
+    expect(memberWrites()).toEqual([]);
+    expect(m.writes.some(([k]) => String(k).startsWith("invitation.update"))).toBe(true);
+  });
+
+  it("refuses an invitation revoked between the check and the join", async () => {
+    m.pendingNow = false;
+    expect(await accept()).toEqual({ status: 404, body: { success: false, error: "Invitation is no longer available" } });
+    expect(memberWrites()).toEqual([]);
+  });
+
+  it("reads a JSON null body as no token", async () => {
+    expect(await accept("null")).toEqual({ status: 400, body: { success: false, error: "Missing invitation token" } });
+  });
 });
+

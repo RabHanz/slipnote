@@ -1,0 +1,157 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`keyword matcher pins > matches each text against each keyword set, whole-word and partial 1`] = `
+[
+  ""LINK please" ~ ["link"]: whole=link partial=link",
+  ""LINK please" ~ ["","link"]: whole=link partial=link",
+  ""link!!!" ~ ["link"]: whole=link partial=link",
+  ""link!!!" ~ ["","link"]: whole=link partial=link",
+  ""🔥LINK🔥" ~ ["link"]: whole=link partial=link",
+  ""🔥LINK🔥" ~ ["","link"]: whole=link partial=link",
+  ""pls😍link" ~ ["link"]: whole=- partial=link",
+  ""pls😍link" ~ ["","link"]: whole=- partial=link",
+  ""linking" ~ ["link"]: whole=- partial=link",
+  ""linking" ~ ["","link"]: whole=- partial=link",
+  ""PREÇO?" ~ ["preco"]: whole=preco partial=preco",
+  ""cafés" ~ ["café"]: whole=café partial=café",
+  ""किताब चाहिए" ~ ["किताब"]: whole=किताब partial=किताब",
+  ""किताब चाहिए" ~ ["क"]: whole=क partial=क",
+  ""कि" ~ ["क"]: whole=क partial=क",
+  ""Клод, привет" ~ ["клод"]: whole=клод partial=клод",
+  ""1️⃣ guide" ~ ["guide"]: whole=guide partial=guide",
+  ""❶LINK" ~ ["link"]: whole=link partial=link",
+  ""❶LINK" ~ ["","link"]: whole=link partial=link",
+  ""a+b (c) [d]" ~ ["a+b"]: whole=a+b partial=a+b",
+  ""x$y" ~ ["x$y"]: whole=x$y partial=x$y",
+  ""naïve café" ~ ["café"]: whole=café partial=café",
+  ""naïve café" ~ ["naive"]: whole=naive partial=naive",
+  ""می‌خواهم" ~ ["می‌خواهم"]: whole=می‌خواهم partial=می‌خواهم",
+]
+`;
+
+exports[`keyword matcher pins > strips and folds each text the same way 1`] = `
+[
+  [
+    "LINK please",
+    "LINK please",
+    "LINK please",
+  ],
+  [
+    "link!!!",
+    "link",
+    "link!!!",
+  ],
+  [
+    "🔥LINK🔥",
+    "LINK",
+    "🔥LINK🔥",
+  ],
+  [
+    "pls😍link",
+    "plslink",
+    "pls😍link",
+  ],
+  [
+    "L.I.N.K",
+    "L I N K",
+    "L.I.N.K",
+  ],
+  [
+    "linking",
+    "linking",
+    "linking",
+  ],
+  [
+    "  spaced	
+out  ",
+    "spaced out",
+    "  spaced	
+out  ",
+  ],
+  [
+    "PREÇO?",
+    "PREÇO",
+    "PRECO?",
+  ],
+  [
+    "PREÇO?",
+    "PREC O",
+    "PRECO?",
+  ],
+  [
+    "cafés",
+    "cafe s",
+    "cafes",
+  ],
+  [
+    "किताब चाहिए",
+    "क त ब च ह ए",
+    "किताब चाहिए",
+  ],
+  [
+    "कि",
+    "क",
+    "कि",
+  ],
+  [
+    "ガード",
+    "ガード",
+    "ガード",
+  ],
+  [
+    "Клод, привет",
+    "Клод привет",
+    "Клод, привет",
+  ],
+  [
+    "1️⃣ guide",
+    "1 guide",
+    "1️⃣ guide",
+  ],
+  [
+    "❶LINK",
+    "LINK",
+    "❶LINK",
+  ],
+  [
+    "👨‍👩‍👧 family",
+    "family",
+    "👨‍👩‍👧 family",
+  ],
+  [
+    "a+b (c) [d]",
+    "a b c d",
+    "a+b (c) [d]",
+  ],
+  [
+    "x$y",
+    "x y",
+    "x$y",
+  ],
+  [
+    "",
+    "",
+    "",
+  ],
+  [
+    "🙂",
+    "",
+    "🙂",
+  ],
+  [
+    "ﬁle",
+    "ﬁle",
+    "ﬁle",
+  ],
+  [
+    "naïve café",
+    "naïve café",
+    "naive cafe",
+  ],
+  [
+    "می‌خواهم",
+    "می خواهم",
+    "می‌خواهم",
+  ],
+]
+`;

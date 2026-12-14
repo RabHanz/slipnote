@@ -53,4 +53,15 @@ describe("invitation accept card", () => {
     await card.click(card.byText("button", "Accept invitation"));
     expect(card.html).toContain("Could not accept invitation");
   });
+
+  it("frees the button with a message when the request fails or isn't JSON", async () => {
+    for (const answer of [new TypeError("Failed to fetch"), "not json"]) {
+      m.answer = answer;
+      const card = await open();
+      await card.click(card.byText("button", "Accept invitation"));
+      expect(card.html).toContain("Could not accept invitation");
+      expect(card.byText("button", "Accept invitation").props.disabled).toBe(false);
+    }
+  });
 });
+

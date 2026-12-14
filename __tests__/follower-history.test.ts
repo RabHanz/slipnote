@@ -14,7 +14,11 @@ vi.hoisted(() => {
 vi.mock("@/lib/db/client", () => {
   const m = (globalThis as unknown as { __fh: { calls: unknown[][]; answers: Record<string, unknown> } }).__fh;
   const model = (name: string) =>
-    new Proxy({}, { get: (_t, method: string) => async (args: unknown) => (m.calls.push([`${name}.${method}`, args]), m.answers[`${name}.${method}`] ?? null) });
+    new Proxy({}, { get: (_t, method: string) => async (args: unknown) => {
+      m.calls.push([`${name}.${method}`, args]);
+      const answer = m.answers[`${name}.${method}`];
+      return typeof answer === "function" ? answer(args) : (answer ?? null);
+    } });
   return {
     prisma: new Proxy({}, {
       get: (_t, key: string) =>
@@ -148,6 +152,9 @@ describe("follower history storage", async () => {
     m.answers = {};
     m.series = [];
     m.info = { followers_count: 120 };
+    // An empty table: no estimate to update, and every day inserted.
+    m.answers["followerSnapshot.updateMany"] = { count: 0 };
+    m.answers["followerSnapshot.createMany"] = ({ data }: { data: unknown[] }) => ({ count: data.length });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -172,22 +179,33 @@ describe("follower history storage", async () => {
     expect(m.calls).toEqual(Array(3).fill(["getFollowerCountSeries", "tok", "ig1"]));
   });
 
-  it("writes estimated days in one transaction, skipping days already observed", async () => {
+  it("writes estimated days in one transaction that never touches an observed day", async () => {
     m.series = [
       { date: "2026-12-12", delta: 3 },
       { date: "2026-12-14", delta: 5 },
       { date: "2026-12-13", delta: -1 },
     ];
-    m.answers["followerSnapshot.findMany"] = [{ date: day("2026-12-14") }];
+    // 14 Dec was observed: the insert skips it.
+    m.answers["followerSnapshot.createMany"] = { count: 2 };
     expect(await fh.backfillFollowerHistory("acc1", "tok", "ig1", 120)).toBe(2);
     expect(m.calls).toMatchSnapshot();
   });
 
+  it("gives days that hold an estimate the new estimate", async () => {
+    m.series = [{ date: "2026-12-13", delta: 1 }, { date: "2026-12-14", delta: 5 }];
+    m.answers["followerSnapshot.updateMany"] = ({ where }: { where: { date: Date } }) => ({ count: where.date.getTime() === day("2026-12-13").getTime() ? 1 : 0 });
+    m.answers["followerSnapshot.createMany"] = { count: 1 };
+    expect(await fh.backfillFollowerHistory("acc1", "tok", "ig1", 120)).toBe(2);
+    expect(m.calls.filter(([c]) => c === "followerSnapshot.updateMany")[0]).toEqual([
+      "followerSnapshot.updateMany",
+      { where: { instagramAccountId: "acc1", date: day("2026-12-13"), backfilled: true }, data: { followersCount: 115 } },
+    ]);
+  });
+
   it("writes nothing when every day was observed", async () => {
     m.series = [{ date: "2026-12-14", delta: 5 }];
-    m.answers["followerSnapshot.findMany"] = [{ date: day("2026-12-14") }];
+    m.answers["followerSnapshot.createMany"] = { count: 0 };
     expect(await fh.backfillFollowerHistory("acc1", "tok", "ig1", 120)).toBe(0);
-    expect(m.calls.map(([c]) => c)).toEqual(["getFollowerCountSeries", "followerSnapshot.findMany"]);
   });
 
   it("reads the last N days oldest first, with each day's change", async () => {
@@ -215,10 +233,9 @@ describe("follower history storage", async () => {
   it("records today and backfills only for an account seen for the first time", async () => {
     m.series = [{ date: "2026-12-14", delta: 2 }];
     m.answers["followerSnapshot.count"] = 1;
-    m.answers["followerSnapshot.findMany"] = [];
     expect(await fh.ensureFollowerHistory({ id: "acc1", instagramId: "ig1" }, "tok")).toBe(120);
     expect(m.calls.map(([c]) => c)).toEqual([
-      "getUserInfo", "followerSnapshot.upsert", "followerSnapshot.count", "getFollowerCountSeries", "followerSnapshot.findMany", "followerSnapshot.upsert", "$transaction",
+      "getUserInfo", "followerSnapshot.upsert", "followerSnapshot.count", "getFollowerCountSeries", "followerSnapshot.updateMany", "followerSnapshot.createMany", "$transaction",
     ]);
     expect(m.calls[0]).toEqual(["getUserInfo", "tok", "ig1"]);
     expect(m.calls[2]).toEqual(["followerSnapshot.count", { where: { instagramAccountId: "acc1" } }]);

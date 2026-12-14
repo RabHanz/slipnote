@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`follower history storage > writes estimated days in one transaction, skipping days already observed 1`] = `
+exports[`follower history storage > writes estimated days in one transaction that never touches an observed day 1`] = `
 [
   [
     "getFollowerCountSeries",
@@ -8,69 +8,73 @@ exports[`follower history storage > writes estimated days in one transaction, sk
     "ig1",
   ],
   [
-    "followerSnapshot.findMany",
+    "followerSnapshot.updateMany",
     {
-      "select": {
-        "date": true,
+      "data": {
+        "followersCount": 116,
       },
       "where": {
-        "backfilled": false,
-        "date": {
-          "in": [
-            2026-12-12T00:00:00.000Z,
-            2026-12-13T00:00:00.000Z,
-            2026-12-14T00:00:00.000Z,
-          ],
-        },
-        "instagramAccountId": "acc1",
-      },
-    },
-  ],
-  [
-    "followerSnapshot.upsert",
-    {
-      "create": {
         "backfilled": true,
         "date": 2026-12-12T00:00:00.000Z,
-        "followersCount": 116,
         "instagramAccountId": "acc1",
-      },
-      "update": {
-        "backfilled": true,
-        "followersCount": 116,
-      },
-      "where": {
-        "instagramAccountId_date": {
-          "date": 2026-12-12T00:00:00.000Z,
-          "instagramAccountId": "acc1",
-        },
       },
     },
   ],
   [
-    "followerSnapshot.upsert",
+    "followerSnapshot.updateMany",
     {
-      "create": {
-        "backfilled": true,
-        "date": 2026-12-13T00:00:00.000Z,
-        "followersCount": 115,
-        "instagramAccountId": "acc1",
-      },
-      "update": {
-        "backfilled": true,
+      "data": {
         "followersCount": 115,
       },
       "where": {
-        "instagramAccountId_date": {
-          "date": 2026-12-13T00:00:00.000Z,
+        "backfilled": true,
+        "date": 2026-12-13T00:00:00.000Z,
+        "instagramAccountId": "acc1",
+      },
+    },
+  ],
+  [
+    "followerSnapshot.updateMany",
+    {
+      "data": {
+        "followersCount": 120,
+      },
+      "where": {
+        "backfilled": true,
+        "date": 2026-12-14T00:00:00.000Z,
+        "instagramAccountId": "acc1",
+      },
+    },
+  ],
+  [
+    "followerSnapshot.createMany",
+    {
+      "data": [
+        {
+          "backfilled": true,
+          "date": 2026-12-12T00:00:00.000Z,
+          "followersCount": 116,
           "instagramAccountId": "acc1",
         },
-      },
+        {
+          "backfilled": true,
+          "date": 2026-12-13T00:00:00.000Z,
+          "followersCount": 115,
+          "instagramAccountId": "acc1",
+        },
+        {
+          "backfilled": true,
+          "date": 2026-12-14T00:00:00.000Z,
+          "followersCount": 120,
+          "instagramAccountId": "acc1",
+        },
+      ],
+      "skipDuplicates": true,
     },
   ],
   [
     "$transaction",
-    2,
+    4,
   ],
 ]
 `;

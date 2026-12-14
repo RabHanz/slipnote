@@ -3,7 +3,8 @@
 /** Leads: the emails and phone numbers people typed into your DMs to get a campaign's link. */
 
 import { useEffect, useState } from "react";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
+import AccountSelect from "@/components/account-select";
+import type { AccountOption } from "@/components/account-select";
 
 /** One lead as /api/leads lists it. */
 type Lead = {

@@ -166,6 +166,14 @@ describe("overview handler", () => {
     expect(console.warn).toHaveBeenCalledWith("[Instagram Overview] Follower history unavailable:", "no insights");
   });
 
+  it("keeps today's follower total when only the daily history fails", async () => {
+    const { getFollowerHistory } = await import("@/lib/reports/follower-history");
+    vi.mocked(getFollowerHistory).mockRejectedValueOnce(new Error("db"));
+    const res = (await GET(ctx, {})) as { body: { data: { followers: unknown; followerHistory: unknown } } };
+    expect(res.body.data.followers).toBe(1234);
+    expect(res.body.data.followerHistory).toEqual([]);
+  });
+
   it("answers 500 when the posts can't be read", async () => {
     m.failMedia = true;
     expect(await GET(ctx, {})).toEqual({

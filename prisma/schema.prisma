@@ -518,8 +518,125 @@ model Automation {
   /// as distinct, so those rows never collide.
   serviceIdempotencyKey String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // -- Other triggers
+  /// Also fire on a DM whose text matches the keywords. Independent of the post
+  /// trigger: a DM has no media, so postId and matchAnyPost do not apply.
+  dmTriggerEnabled           Boolean   @default(false)
+  /// Fire on a reply to one of the account's stories (keywords apply).
+  storyReplyTriggerEnabled   Boolean   @default(false)
+  /// Fire when someone mentions the account in their own story (no words to match).
+  storyMentionTriggerEnabled Boolean   @default(false)
+  /// Fire on a comment during an Instagram Live (keywords apply).
+  liveCommentsEnabled        Boolean   @default(false)
+  /// Fire when an ig.me/m/<username>?ref=<refKey> link opens a conversation.
+  refKey                     String?
+  /// Fire on a Click-to-Instagram-Direct ad; adIds empty = any ad.
+  adTriggerEnabled           Boolean   @default(false)
+  adIds                      String[]  @default([])
+  /// Rewind: the sweep also answers matching comments already on the post, back
+  /// to Meta's 7-day private-reply limit, and clears this once they are done.
+  rewindPending              Boolean   @default(false)
+
+  // -- The DM
+  dmMessage                  String
+  /// A/B: other versions of dmMessage, picked at random per person; DmLog.variant
+  /// records which one went (0 = dmMessage).
+  dmMessageVariants          String[]  @default([])
+  /// Files sent with a message: [{ type: image|video|audio|file, url, name }].
+  /// A comment's private reply takes only text, so on a comment these go once
+  /// the person taps a button (lib/media.ts). Same shape for every *Attachments.
+  dmAttachments              Json      @default("[]")
+  attachmentButtonLabel      String?
+  /// A card or a swipeable gallery after the link: [{ title, subtitle, imageUrl, url, buttonLabel }].
+  dmCards                    Json      @default("[]")
+  linkButtonLabel            String?
+  /// An opening DM with a button; the main DM goes when it is tapped.
+  openingDmEnabled           Boolean   @default(false)
+  openingDmMessage           String?
+  openingDmButtonLabel       String?
+  openingDmAttachments       Json      @default("[]")
+  /// Ask the person to follow the account before the link is sent.
+  requireFollow              Boolean   @default(false)
+  followPromptMessage        String?
+  followPromptButtonLabel    String?
+
+  // -- Conditions and steps before the DM
+  /// { type: "tag" | "field", key, value? }. People who don't match get
+  /// conditionElseMessage instead (or nothing when it is empty).
+  condition                  Json?
+  conditionElseMessage       String?
+  /// An HTTP step before the DM: POST the contact to this URL, store the answer's
+  /// "value" in contact field httpStepField, usable as {field.<name>} in the DM.
+  httpStepUrl                String?
+  httpStepField              String?
+  /// Free-to-paid: the DM goes while the free window is open (before freeUntil
+  /// and under freeClaimsCap sent DMs); after that the keyword is answered with
+  /// paidDmMessage (paid link and commenter code). lib/free-window.ts
+  freeUntil                  DateTime?
+  freeClaimsCap              Int?
+  paidDmMessage              String?
+
+  // -- After the DM
+  followUpEnabled            Boolean   @default(false)
+  followUpMessage            String?
+  /// Minutes after the link is delivered before the follow-up goes; 0 = at once.
+  followUpDelayMinutes       Int       @default(0)
+  followUpAttachments        Json      @default("[]")
+  /// Further follow-ups: [{ delayMinutes, message }], each delay counted from
+  /// the message before it. All stay inside the 24-hour window, and the
+  /// sequence stops when the person writes back.
+  followUpSteps              Json      @default("[]")
+  followUpStopOnReply        Boolean   @default(true)
+  /// Quick-reply buttons right after the link: a question and up to 13
+  /// { title, reply } buttons; a tap gets that reply.
+  quickReplyQuestion         String?
+  quickReplies               Json      @default("[]")
+  /// Ask for an email or phone number before sending the link, and keep it.
+  leadCaptureEnabled         Boolean   @default(false)
+  leadCaptureType            String    @default("email")
+  leadCapturePrompt          String?
+  /// Tags added to and removed from the contact when this campaign answers them.
+  addTags                    String[]  @default([])
+  removeTags                 String[]  @default([])
+
+  // -- Public reply under the comment
+  publicReplyEnabled         Boolean   @default(false)
+  publicReplyMessage         String?
+  /// Replies to pick from; when set they replace publicReplyMessage, and a
+  /// model-written reply falls back to them.
+  publicReplyMessages        String[]  @default([])
+  /// Write each public reply with the model: short, personal, about the post,
+  /// never repeated on it.
+  smartPublicReplyEnabled    Boolean   @default(false)
+
+  // -- Smart replies
+  /// Read each comment, forgive typos, answer sentences and questions in the
+  /// account's voice, ignore spam and abuse.
+  smartRepliesEnabled        Boolean   @default(false)
+  smartResourceDescription   String?
+  /// The first N model-written replies wait for a tap in the inbox; 0 sends at once.
+  smartApprovalFirstN        Int       @default(10)
+
+  // -- Attribution and reporting
+  /// utm_campaign and utm_content put on every link this campaign sends (the
+  /// reel's keyword and the placement, e.g. "start" / "reel-intro"). Empty: the
+  /// keyword and the campaign id. Tags already on a link always win.
+  utmCampaign                String?
+  utmContent                 String?
+  /// The public results page: /reports/<reportShareSlug>.
+  reportShareSlug            String?   @unique
+  reportShareEnabled         Boolean   @default(true)
+
+  /// Set only by POST /api/service/capture-flows (the service-token route). The
+  /// caller derives it from the flow's identity (portfolio, account, mechanic,
+  /// keyword, destination), so a repeated call updates the flow it already
+  /// armed instead of arming a second trigger on the same word. Null for every
+  /// campaign made in the dashboard; PostgreSQL treats nulls in a unique index
+  /// as distinct, so those rows never collide.
+  serviceIdempotencyKey      String?
+
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)

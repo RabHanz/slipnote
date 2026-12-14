@@ -1,0 +1,153 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`diagnostics handler > gathers the queue, worker and recent failures for the workspace > queries 1`] = `
+[
+  [
+    "counts",
+    [
+      "waiting",
+      "active",
+      "delayed",
+      "failed",
+    ],
+  ],
+  [
+    "alerts",
+    10,
+  ],
+  [
+    "webhookEvent",
+    {
+      "orderBy": {
+        "createdAt": "desc",
+      },
+      "select": {
+        "createdAt": true,
+        "errorMessage": true,
+        "id": true,
+        "object": true,
+        "processedAt": true,
+      },
+      "take": 10,
+      "where": {
+        "status": "FAILED",
+        "workspaceId": "ws1",
+      },
+    },
+  ],
+  [
+    "dmLog",
+    {
+      "orderBy": {
+        "updatedAt": "desc",
+      },
+      "select": {
+        "automation": {
+          "select": {
+            "name": true,
+          },
+        },
+        "commentId": true,
+        "commentText": true,
+        "errorMessage": true,
+        "id": true,
+        "status": true,
+        "updatedAt": true,
+      },
+      "take": 10,
+      "where": {
+        "status": {
+          "in": [
+            "FAILED",
+            "SKIPPED_RATE_LIMIT",
+            "SKIPPED_PLAN_LIMIT",
+            "SKIPPED_NO_MATCH",
+          ],
+        },
+        "workspaceId": "ws1",
+      },
+    },
+  ],
+  [
+    "operationalEvent",
+    {
+      "orderBy": {
+        "createdAt": "desc",
+      },
+      "select": {
+        "createdAt": true,
+        "id": true,
+        "message": true,
+        "payload": true,
+      },
+      "take": 10,
+      "where": {
+        "level": "ERROR",
+        "source": "TOKEN_REFRESH",
+        "workspaceId": "ws1",
+      },
+    },
+  ],
+  [
+    "operationalEvent",
+    {
+      "orderBy": {
+        "createdAt": "desc",
+      },
+      "select": {
+        "createdAt": true,
+        "id": true,
+        "level": true,
+        "message": true,
+        "resolvedAt": true,
+        "source": true,
+      },
+      "take": 20,
+      "where": {
+        "OR": [
+          {
+            "workspaceId": "ws1",
+          },
+          {
+            "workspaceId": null,
+          },
+        ],
+      },
+    },
+  ],
+]
+`;
+
+exports[`diagnostics handler > gathers the queue, worker and recent failures for the workspace > response 1`] = `
+{
+  "body": {
+    "data": {
+      "dmFailures": [
+        "dmLog rows",
+      ],
+      "operationalEvents": [
+        "operationalEvent rows",
+      ],
+      "queueCounts": {
+        "waiting": 1,
+      },
+      "tokenRefreshFailures": [
+        "operationalEvent rows",
+      ],
+      "webhookFailures": [
+        "webhookEvent rows",
+      ],
+      "workerAlerts": [
+        "alert",
+      ],
+      "workerHealth": {
+        "healthy": true,
+      },
+    },
+    "success": true,
+  },
+  "headers": undefined,
+  "kind": "json",
+  "status": 200,
+}
+`;

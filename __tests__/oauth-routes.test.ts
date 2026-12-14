@@ -71,4 +71,12 @@ describe("POST /api/oauth/token", () => {
     await token.POST(new Request("https://slipnote.test/api/oauth/token", { method: "POST", body: "code=x" }) as never);
     expect(formOf()).toEqual({ code: "x" });
   });
+
+  it("reads a JSON body that isn't an object as no fields, instead of failing with a 500", async () => {
+    m.exchangeCode.mockResolvedValue({ error: "unsupported_grant_type" });
+    for (const body of ["null", "7"]) {
+      expect((await read(await token.POST(post("/api/oauth/token", body)))).status).toBe(400);
+      expect(formOf()).toEqual({});
+    }
+  });
 });

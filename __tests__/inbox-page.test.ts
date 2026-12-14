@@ -241,7 +241,7 @@ describe("inbox: a thread", () => {
     m.holding.add("thread");
     await page.click(conversationButton(page, "maya"));
     expect(page.html).not.toContain("Loading…");
-    expect(page.html).toContain("is it in stock?</p>");
+    expect(page.html).toContain('<p class="whitespace-pre-wrap break-words">is it in stock?</p>');
     release("thread");
   });
 
@@ -384,5 +384,55 @@ describe("inbox: tabs", () => {
     expect(page.html).toContain("<smart-replies");
     await page.click(page.byText("button", "Messages"));
     expect(page.html).toContain("Who wrote, latest first");
+  });
+});
+
+describe("inbox: answers that arrive late", () => {
+  it("ignores a slow thread that was left before it loaded", async () => {
+    m.answers.thread = (url: string) =>
+      ok(url.includes("/c1?") ? openThread : { messages: [{ id: "s1", text: "from sam", fromMe: false, fromUsername: "sam", createdTime: "2026-12-14T11:00:00Z" }], automationPaused: true, assignedToUserId: "u1" });
+    const page = await render();
+    m.holding.add("thread");
+    await page.click(conversationButton(page, "maya"));
+    await page.click(conversationButton(page, "sam"));
+    const [maya, sam] = m.held.get("thread")!;
+    await page.act(() => sam());
+    await page.act(() => maya());
+    expect(page.html).toContain('<p class="whitespace-pre-wrap break-words">from sam</p>');
+    expect(page.html).not.toContain('<p class="whitespace-pre-wrap break-words">is it in stock?</p>');
+    expect(page.html).toContain(">Automations paused · Turn on<");
+    expect(page.one((n) => n.tag === "select", "assignee").props.value).toBe("u1");
+  });
+
+  it("ignores a slow list for an account no longer picked, and drops the old account's error", async () => {
+    m.answers.list = (url: string) => (url.includes("a1") ? { success: false, error: "a1 is broken" } : ok({ conversations: [] }));
+    const page = await render();
+    expect(page.html).toContain("a1 is broken");
+    const pick = (id: string) =>
+      page.act(() => (page.one((n) => n.tag === "account-select", "account picker").props.onChange as (id: string) => void)(id));
+
+    storage.set("inbox:convs:a2", JSON.stringify({ data: conversations.slice(2, 3), ts: Date.now() }));
+    m.holding.add("list");
+    await pick("a2");
+    expect(page.html).not.toContain("a1 is broken");
+    expect(page.html).toContain("@sam");
+
+    await pick("a1");
+    expect(page.html).toContain("Loading…");
+    m.answers.list = (url: string) => ok({ conversations: url.includes("a1") ? conversations : [] });
+    const [forA2, forA1] = m.held.get("list")!;
+    await page.act(() => forA2());
+    expect(page.html).toContain("Loading…");
+    await page.act(() => forA1());
+    expect(page.html).toContain("@maya");
+  });
+
+  it("keeps the open thread's settings when it is clicked again", async () => {
+    const page = await render();
+    await page.click(conversationButton(page, "maya"));
+    await page.click(page.byText("button", "Pause automations"));
+    await page.click(conversationButton(page, "maya"));
+    expect(page.html).toContain(">Automations paused · Turn on<");
+    expect(page.one((n) => n.tag === "select", "assignee").props.value).toBe("u2");
   });
 });

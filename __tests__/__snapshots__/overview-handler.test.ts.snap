@@ -1,0 +1,147 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`overview handler > builds the overview: posts, totals, insights and followers 1`] = `
+{
+  "body": {
+    "data": {
+      "account": {
+        "id": "a1",
+        "username": "brand",
+      },
+      "accounts": [
+        {
+          "id": "a1",
+          "username": "brand",
+        },
+      ],
+      "followerHistory": [
+        {
+          "date": "2026-12-13",
+          "delta": 4,
+          "followers": 1230,
+        },
+      ],
+      "followers": 1234,
+      "insightsAvailable": true,
+      "posts": [
+        {
+          "caption": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "comments": 2,
+          "id": "m1",
+          "likes": 1,
+          "mediaType": "REELS",
+          "permalink": "https://ig.test/p/1",
+          "reach": 80,
+          "saved": 3,
+          "shares": 2,
+          "thumbnailUrl": "https://cdn/t1.jpg",
+          "timestamp": "2026-12-02T12:00:00Z",
+          "views": 100,
+        },
+        {
+          "caption": null,
+          "comments": 0,
+          "id": "m2",
+          "likes": 0,
+          "mediaType": "IMAGE",
+          "permalink": null,
+          "reach": 10,
+          "saved": null,
+          "shares": null,
+          "thumbnailUrl": null,
+          "timestamp": "2026-12-03T12:00:00Z",
+          "views": null,
+        },
+        {
+          "caption": "Caption 3",
+          "comments": 6,
+          "id": "m3",
+          "likes": 3,
+          "mediaType": "VIDEO",
+          "permalink": "https://ig.test/p/3",
+          "reach": null,
+          "saved": null,
+          "shares": null,
+          "thumbnailUrl": "https://cdn/3.jpg",
+          "timestamp": "2026-12-04T12:00:00Z",
+          "views": null,
+        },
+      ],
+      "requestedCount": 50,
+      "totals": {
+        "comments": 8,
+        "interactions": 17,
+        "likes": 4,
+        "posts": 3,
+        "reach": 90,
+        "saved": 3,
+        "shares": 2,
+        "views": 100,
+      },
+      "truncated": false,
+    },
+    "success": true,
+  },
+  "headers": undefined,
+  "kind": "json",
+  "status": 200,
+}
+`;
+
+exports[`overview handler > builds the overview: posts, totals, insights and followers 2`] = `
+[
+  [
+    "account",
+    "ws1",
+    null,
+  ],
+  [
+    "media",
+    "plain(enc)",
+    50,
+    "ig1",
+  ],
+  [
+    "insights",
+    "m1",
+    "views,reach,saved,shares,total_interactions",
+  ],
+  [
+    "insights",
+    "m2",
+    "reach,saved,shares,total_interactions",
+  ],
+  [
+    "insights",
+    "m3",
+    "views,reach,saved,shares,total_interactions",
+  ],
+  [
+    "accounts",
+    {
+      "orderBy": {
+        "connectedAt": "desc",
+      },
+      "select": {
+        "id": true,
+        "username": true,
+      },
+      "where": {
+        "workspaceId": "ws1",
+      },
+    },
+  ],
+  [
+    "ensureFollowers",
+    {
+      "id": "a1",
+      "instagramId": "ig1",
+    },
+    "plain(enc)",
+  ],
+  [
+    "history",
+    "a1",
+  ],
+]
+`;

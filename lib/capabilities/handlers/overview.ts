@@ -19,7 +19,7 @@ import { ensureFollowerHistory, getFollowerHistory, type FollowerHistoryPoint } 
  */
 
 /** Ceiling for "all time": bounds paging and the per-post insight calls, so a big account can't time out. */
-const MAX_POSTS = 500;
+const POST_CEILING = 500;
 const DEFAULT_RANGE = 50;
 /** Insight calls in flight at once. */
 const INSIGHT_CALLS_AT_ONCE = 8;
@@ -49,7 +49,7 @@ export interface OverviewResponse {
   requestedCount: "all" | number;
   truncated: boolean;
   insightsAvailable: boolean;
-  /** Current follower total, or null if Instagram did not return it. */
+  /** Followers today; null when Instagram leaves the number out. */
   followers: number | null;
   /**
    * Follower total per day, ascending. Independent of the post range: it is
@@ -79,10 +79,10 @@ export async function GET(ctx: CapabilityContext, input: Input) {
   }
 
   try {
-    const accessToken = decryptToken(account.accessToken);
+    const token = decryptToken(account.accessToken);
     const range = readRange(input["count"] ?? null);
-    const media = await getAllUserMedia(accessToken, range.fetch, account.instagramId);
-    const { perPost, available } = await readInsights(accessToken, media);
+    const media = await getAllUserMedia(token, range.fetch, account.instagramId);
+    const { perPost, available } = await readInsights(token, media);
     const posts = media.map((item, i) => toOverviewPost(item, perPost[i]));
 
     const accounts = await prisma.instagramAccount.findMany({
@@ -90,13 +90,13 @@ export async function GET(ctx: CapabilityContext, input: Input) {
       orderBy: { connectedAt: "desc" },
       select: { id: true, username: true },
     });
-    const { followers, followerHistory } = await readFollowers(account, accessToken);
+    const { followers, followerHistory } = await readFollowers(account, token);
 
     const data: OverviewResponse = {
       account: { id: account.id, username: account.username },
       accounts,
       requestedCount: range.requested,
-      truncated: media.length >= MAX_POSTS,
+      truncated: media.length >= POST_CEILING,
       insightsAvailable: available,
       followers,
       followerHistory,
@@ -115,10 +115,10 @@ export async function GET(ctx: CapabilityContext, input: Input) {
  * and a missing or unreadable count as the default range.
  */
 function readRange(count: string | null): { requested: "all" | number; fetch: number } {
-  if (count === "all") return { requested: "all", fetch: MAX_POSTS };
+  if (count === "all") return { requested: "all", fetch: POST_CEILING };
   const asked = count ? Number.parseInt(count, 10) : NaN;
   const requested = Number.isFinite(asked) ? Math.max(asked, 1) : DEFAULT_RANGE;
-  return { requested, fetch: Math.min(requested, MAX_POSTS) };
+  return { requested, fetch: Math.min(requested, POST_CEILING) };
 }
 
 /**
@@ -196,13 +196,12 @@ function sumPosts(posts: OverviewPost[]): OverviewResponse["totals"] {
  * of the totals; a failure here leaves it empty rather than failing the page.
  */
 async function readFollowers(account: { id: string; instagramId: string }, accessToken: string) {
-  let followers: number | null = null;
-  let followerHistory: FollowerHistoryPoint[] = [];
+  const result: Pick<OverviewResponse, "followers" | "followerHistory"> = { followers: null, followerHistory: [] };
   try {
-    followers = await ensureFollowerHistory({ id: account.id, instagramId: account.instagramId }, accessToken);
-    followerHistory = await getFollowerHistory(account.id);
+    result.followers = await ensureFollowerHistory({ id: account.id, instagramId: account.instagramId }, accessToken);
+    result.followerHistory = await getFollowerHistory(account.id);
   } catch (error) {
     console.warn("[Instagram Overview] Follower history unavailable:", error instanceof Error ? error.message : error);
   }
-  return { followers, followerHistory };
+  return result;
 }

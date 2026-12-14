@@ -6,46 +6,27 @@ import {
   getMediaInsights,
   PermissionError,
   type InstagramMedia,
+  type InstagramMediaInsights,
 } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
-import {
-  ensureFollowerHistory,
-  getFollowerHistory,
-  type FollowerHistoryPoint,
-} from "@/lib/reports/follower-history";
+import { ensureFollowerHistory, getFollowerHistory, type FollowerHistoryPoint } from "@/lib/reports/follower-history";
 
-// Allow time for paginated media + per-post insight calls on larger accounts.
+/**
+ * The overview of one Instagram account: reach and engagement summed over a
+ * range of its latest posts, each post's own numbers, and its followers.
+ * Likes and comments come with the posts; views, reach, saves and shares
+ * need the insights permission and are read post by post.
+ */
 
-// Safety ceiling for "all time": bounds pagination and the number of
-// per-media insight requests so we can't hammer the API or time out.
-const MAX_POSTS = 500;
-
-// How many insight requests to run at once.
-const INSIGHTS_CONCURRENCY = 8;
-
-/** Map over items with a bounded number of in-flight async operations. */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await fn(items[index], index);
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(limit, items.length) },
-    () => worker()
-  );
-  await Promise.all(workers);
-  return results;
-}
+/** Ceiling for "all time": bounds paging and the per-post insight calls, so a big account can't time out. */
+const POST_CEILING = 500;
+const DEFAULT_RANGE = 50;
+/** Insight calls in flight at once. */
+const INSIGHT_CALLS_AT_ONCE = 8;
+const CAPTION_MAX = 120;
+const VIDEO_METRICS = ["views", "reach", "saved", "shares", "total_interactions"];
+// Instagram refuses `views` on some image posts.
+const IMAGE_METRICS = ["reach", "saved", "shares", "total_interactions"];
 
 export interface OverviewPost {
   id: string;
@@ -68,11 +49,11 @@ export interface OverviewResponse {
   requestedCount: "all" | number;
   truncated: boolean;
   insightsAvailable: boolean;
-  /** Current follower total, or null if Instagram did not return it. */
+  /** Followers today; null when Instagram leaves the number out. */
   followers: number | null;
   /**
-   * Follower total per day, ascending. Independent of the selected post range —
-   * limited to what has been snapshotted plus any 30-day insights backfill.
+   * Follower total per day, ascending. Independent of the post range: it is
+   * whatever has been snapshotted, plus up to 30 days backfilled from insights.
    */
   followerHistory: FollowerHistoryPoint[];
   totals: {
@@ -88,162 +69,139 @@ export interface OverviewResponse {
   posts: OverviewPost[];
 }
 
-function isVideoLike(media: InstagramMedia): boolean {
-  return (
-    media.media_product_type === "REELS" || media.media_type === "VIDEO"
-  );
-}
-
 export async function GET(ctx: CapabilityContext, input: Input) {
-  const workspaceId = ctx.workspaceId;
-
-  const account = await getWorkspaceInstagramAccount(
-    workspaceId,
-    (input["instagramAccountId"] ?? null)
-  );
-
+  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, input["instagramAccountId"] ?? null);
   if (!account) {
     return json(
-      {
-        success: false,
-        error:
-          "Instagram account not connected. Please connect your account first.",
-      },
+      { success: false, error: "Instagram account not connected. Please connect your account first." },
       { status: 400 }
     );
   }
 
   try {
-    const accessToken = decryptToken(account.accessToken);
-
-    // `count` is either "all" or a positive integer (last N posts).
-    const countParam = (input["count"] ?? null);
-    const isAll = countParam === "all";
-    const parsedCount = countParam ? Number.parseInt(countParam, 10) : NaN;
-    const requestedCount: "all" | number = isAll
-      ? "all"
-      : Number.isFinite(parsedCount)
-        ? Math.max(parsedCount, 1)
-        : 50;
-
-    const target = isAll
-      ? MAX_POSTS
-      : Math.min(requestedCount as number, MAX_POSTS);
-
-    const media = await getAllUserMedia(accessToken, target, account.instagramId);
-    const truncated = media.length >= MAX_POSTS;
-
-    // Likes and comments come free with basic media fields. Views / reach /
-    // saved / shares require the insights permission, so fetch them per media
-    // (bounded concurrency) and degrade gracefully if the token was granted
-    // before that scope.
-    let insightsAvailable = false;
-    let permissionDenied = false;
-
-    const insights = await mapWithConcurrency(
-      media,
-      INSIGHTS_CONCURRENCY,
-      async (m) => {
-        const metrics = isVideoLike(m)
-          ? ["views", "reach", "saved", "shares", "total_interactions"]
-          : ["reach", "saved", "shares", "total_interactions"];
-        try {
-          const data = await getMediaInsights(accessToken, m.id, metrics);
-          insightsAvailable = true;
-          return data;
-        } catch (err) {
-          if (err instanceof PermissionError) permissionDenied = true;
-          return null;
-        }
-      }
-    );
-
-    const posts: OverviewPost[] = media.map((m, i) => {
-      const ins = insights[i];
-      const likes = m.like_count ?? 0;
-      const comments = m.comments_count ?? 0;
-      return {
-        id: m.id,
-        caption: m.caption?.trim().slice(0, 120) ?? null,
-        permalink: m.permalink ?? null,
-        thumbnailUrl: m.thumbnail_url ?? m.media_url ?? null,
-        mediaType: m.media_product_type ?? m.media_type,
-        timestamp: m.timestamp,
-        views: ins?.views ?? null,
-        reach: ins?.reach ?? null,
-        likes,
-        comments,
-        saved: ins?.saved ?? null,
-        shares: ins?.shares ?? null,
-      };
-    });
-
-    const totals = posts.reduce(
-      (acc, p) => {
-        acc.posts += 1;
-        acc.views += p.views ?? 0;
-        acc.reach += p.reach ?? 0;
-        acc.likes += p.likes;
-        acc.comments += p.comments;
-        acc.saved += p.saved ?? 0;
-        acc.shares += p.shares ?? 0;
-        acc.interactions += p.likes + p.comments + (p.saved ?? 0) + (p.shares ?? 0);
-        return acc;
-      },
-      {
-        posts: 0,
-        views: 0,
-        reach: 0,
-        likes: 0,
-        comments: 0,
-        saved: 0,
-        shares: 0,
-        interactions: 0,
-      }
-    );
+    const token = decryptToken(account.accessToken);
+    const range = readRange(input["count"] ?? null);
+    const media = await getAllUserMedia(token, range.fetch, account.instagramId);
+    const { perPost, available } = await readInsights(token, media);
+    const posts = media.map((item, i) => toOverviewPost(item, perPost[i]));
 
     const accounts = await prisma.instagramAccount.findMany({
-      where: { workspaceId },
+      where: { workspaceId: ctx.workspaceId },
       orderBy: { connectedAt: "desc" },
       select: { id: true, username: true },
     });
-
-    // Followers is a point-in-time figure and deliberately not part of
-    // `totals`, which sums over the selected posts. A failure here must not
-    // take down the rest of the overview.
-    let followers: number | null = null;
-    let followerHistory: FollowerHistoryPoint[] = [];
-    try {
-      followers = await ensureFollowerHistory(
-        { id: account.id, instagramId: account.instagramId },
-        accessToken
-      );
-      followerHistory = await getFollowerHistory(account.id);
-    } catch (err) {
-      console.warn(
-        "[Instagram Overview] Follower history unavailable:",
-        err instanceof Error ? err.message : err
-      );
-    }
+    const { followers, followerHistory } = await readFollowers(account, token);
 
     const data: OverviewResponse = {
       account: { id: account.id, username: account.username },
       accounts,
-      requestedCount,
-      truncated,
-      insightsAvailable: insightsAvailable && !permissionDenied,
+      requestedCount: range.requested,
+      truncated: media.length >= POST_CEILING,
+      insightsAvailable: available,
       followers,
       followerHistory,
-      totals,
+      totals: sumPosts(posts),
       posts,
     };
-
     return json({ success: true, data });
-  } catch (err) {
-    console.error("[Instagram Overview] Error:", err);
-    return json(
-      { success: false, error: "Failed to load Instagram overview" },
-      { status: 500 }
-    );
+  } catch (error) {
+    console.error("[Instagram Overview] Error:", error);
+    return json({ success: false, error: "Failed to load Instagram overview" }, { status: 500 });
   }
+}
+
+/**
+ * `count` is "all" or the number of latest posts. Anything below 1 reads as 1,
+ * and a missing or unreadable count as the default range.
+ */
+function readRange(count: string | null): { requested: "all" | number; fetch: number } {
+  if (count === "all") return { requested: "all", fetch: POST_CEILING };
+  const asked = count ? Number.parseInt(count, 10) : NaN;
+  const requested = Number.isFinite(asked) ? Math.max(asked, 1) : DEFAULT_RANGE;
+  return { requested, fetch: Math.min(requested, POST_CEILING) };
+}
+
+/**
+ * Each post's insights, a few calls at a time; a post that fails reads as
+ * none. They count as available when at least one post answered and none
+ * was refused for a missing permission (a token from before that scope).
+ */
+async function readInsights(accessToken: string, media: InstagramMedia[]) {
+  let answered = false;
+  let refused = false;
+  const perPost = await mapInBatches(media, INSIGHT_CALLS_AT_ONCE, async (item) => {
+    const isVideo = item.media_product_type === "REELS" || item.media_type === "VIDEO";
+    try {
+      const insights = await getMediaInsights(accessToken, item.id, isVideo ? VIDEO_METRICS : IMAGE_METRICS);
+      answered = true;
+      return insights;
+    } catch (error) {
+      if (error instanceof PermissionError) refused = true;
+      return null;
+    }
+  });
+  return { perPost, available: answered && !refused };
+}
+
+/** `run` over every item with at most `limit` running at once; results keep the items' order. */
+async function mapInBatches<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return results;
+}
+
+function toOverviewPost(item: InstagramMedia, insights: InstagramMediaInsights | null): OverviewPost {
+  return {
+    id: item.id,
+    caption: item.caption?.trim().slice(0, CAPTION_MAX) ?? null,
+    permalink: item.permalink ?? null,
+    thumbnailUrl: item.thumbnail_url ?? item.media_url ?? null,
+    mediaType: item.media_product_type ?? item.media_type,
+    timestamp: item.timestamp,
+    views: insights?.views ?? null,
+    reach: insights?.reach ?? null,
+    likes: item.like_count ?? 0,
+    comments: item.comments_count ?? 0,
+    saved: insights?.saved ?? null,
+    shares: insights?.shares ?? null,
+  };
+}
+
+/** Totals over the posts; a number Instagram didn't give counts as 0. */
+function sumPosts(posts: OverviewPost[]): OverviewResponse["totals"] {
+  const totals = { posts: posts.length, views: 0, reach: 0, likes: 0, comments: 0, saved: 0, shares: 0, interactions: 0 };
+  for (const post of posts) {
+    const saved = post.saved ?? 0;
+    const shares = post.shares ?? 0;
+    totals.views += post.views ?? 0;
+    totals.reach += post.reach ?? 0;
+    totals.likes += post.likes;
+    totals.comments += post.comments;
+    totals.saved += saved;
+    totals.shares += shares;
+    totals.interactions += post.likes + post.comments + saved + shares;
+  }
+  return totals;
+}
+
+/**
+ * Followers today and per day. An account-level number, so it is kept out
+ * of the totals; a failure here leaves it empty rather than failing the page.
+ */
+async function readFollowers(account: { id: string; instagramId: string }, accessToken: string) {
+  const result: Pick<OverviewResponse, "followers" | "followerHistory"> = { followers: null, followerHistory: [] };
+  try {
+    result.followers = await ensureFollowerHistory({ id: account.id, instagramId: account.instagramId }, accessToken);
+    result.followerHistory = await getFollowerHistory(account.id);
+  } catch (error) {
+    console.warn("[Instagram Overview] Follower history unavailable:", error instanceof Error ? error.message : error);
+  }
+  return result;
 }

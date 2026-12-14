@@ -1,0 +1,266 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`webhook delivery (POST) > queues every kind of event and marks the delivery processed 1`] = `
+[
+  [
+    "verify",
+    22,
+    "sha256=abc",
+  ],
+  [
+    "webhookEvent.create",
+    {
+      "data": {
+        "object": "instagram",
+        "payload": {
+          "object": "instagram",
+        },
+        "status": "PENDING",
+      },
+    },
+  ],
+  [
+    "instagramAccount.findUnique",
+    {
+      "select": {
+        "workspaceId": true,
+      },
+      "where": {
+        "instagramId": "ig1",
+      },
+    },
+  ],
+  [
+    "instagramAccount.findUnique",
+    {
+      "select": {
+        "workspaceId": true,
+      },
+      "where": {
+        "instagramId": "ig9",
+      },
+    },
+  ],
+  [
+    "webhookEvent.update",
+    {
+      "data": {
+        "workspaceId": "ws1",
+      },
+      "where": {
+        "id": "we1",
+      },
+    },
+  ],
+  [
+    "queue.add",
+    "process-comment",
+    {
+      "commentId": "c1",
+      "commentText": "fridge",
+      "commenterId": "u1",
+      "commenterName": "ann",
+      "instagramAccountId": "ig1",
+      "live": true,
+      "mediaId": "m1",
+      "originalMediaId": "m0",
+      "source": "WEBHOOK",
+    },
+    {
+      "jobId": "comment_ig1_c1",
+    },
+  ],
+  [
+    "queue.add",
+    "process-comment",
+    {
+      "commentId": "c2",
+      "commentText": "hi",
+      "commenterId": "u2",
+      "commenterName": undefined,
+      "instagramAccountId": "ig9",
+      "live": undefined,
+      "mediaId": "m2",
+      "originalMediaId": undefined,
+      "source": "WEBHOOK",
+    },
+    {
+      "jobId": "comment_ig9_c2",
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "instagramAccountId": "ig1",
+      "mid": "mid:1:2",
+      "payload": "reveal:a1",
+      "userId": "u1",
+    },
+    {
+      "jobId": "postback_ig1_u1_mid_1_2",
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "instagramAccountId": "ig1",
+      "mid": undefined,
+      "payload": "reveal:a2",
+      "userId": "u3",
+    },
+    {
+      "jobId": "postback_ig1_u3_reveal_a2",
+    },
+  ],
+  [
+    "queue.add",
+    "process-message",
+    {
+      "adId": "AD",
+      "instagramAccountId": "ig1",
+      "kind": "dm",
+      "messageId": "aWdfZ:2/+x",
+      "messageText": "price",
+      "quickReplyPayload": "Q",
+      "ref": "R",
+      "senderId": "u4",
+    },
+    {
+      "jobId": "message_ig1_YVdkZlo6Mi8reA",
+    },
+  ],
+  [
+    "queue.add",
+    "process-message",
+    {
+      "adId": undefined,
+      "instagramAccountId": "ig9",
+      "kind": "story_mention",
+      "messageId": "m2",
+      "messageText": "",
+      "quickReplyPayload": undefined,
+      "ref": undefined,
+      "senderId": "u5",
+    },
+    {
+      "jobId": "message_ig9_bTI",
+    },
+  ],
+  [
+    "dmLog.findMany",
+    {
+      "select": {
+        "automation": {
+          "select": {
+            "id": true,
+          },
+        },
+      },
+      "where": {
+        "automation": {
+          "instagramAccount": {
+            "instagramId": "ig1",
+          },
+          "isActive": true,
+          "openingDmEnabled": true,
+        },
+        "commenterId": "u6",
+        "status": "SENT",
+      },
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "fallback": true,
+      "instagramAccountId": "ig1",
+      "payload": "reveal:a1",
+      "userId": "u6",
+    },
+    {
+      "delay": 300000,
+      "jobId": "read_fallback_ig1_u6_a1",
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "fallback": true,
+      "instagramAccountId": "ig1",
+      "payload": "reveal:a2",
+      "userId": "u6",
+    },
+    {
+      "delay": 300000,
+      "jobId": "read_fallback_ig1_u6_a2",
+    },
+  ],
+  [
+    "dmLog.findMany",
+    {
+      "select": {
+        "automation": {
+          "select": {
+            "id": true,
+          },
+        },
+      },
+      "where": {
+        "automation": {
+          "instagramAccount": {
+            "instagramId": "ig1",
+          },
+          "isActive": true,
+          "openingDmEnabled": true,
+        },
+        "commenterId": "u7",
+        "status": "SENT",
+      },
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "fallback": true,
+      "instagramAccountId": "ig1",
+      "payload": "reveal:a1",
+      "userId": "u7",
+    },
+    {
+      "delay": 300000,
+      "jobId": "read_fallback_ig1_u7_a1",
+    },
+  ],
+  [
+    "queue.add",
+    "process-postback",
+    {
+      "fallback": true,
+      "instagramAccountId": "ig1",
+      "payload": "reveal:a2",
+      "userId": "u7",
+    },
+    {
+      "delay": 300000,
+      "jobId": "read_fallback_ig1_u7_a2",
+    },
+  ],
+  [
+    "webhookEvent.update",
+    {
+      "data": {
+        "processedAt": true,
+        "status": "PROCESSED",
+      },
+      "where": {
+        "id": "we1",
+      },
+    },
+  ],
+]
+`;

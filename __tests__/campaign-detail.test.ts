@@ -1,6 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 import {
   abVariantRows,
+  abVerdict,
+  variantClicks,
   campaignMetrics,
   detailPreviewContent,
   followUpTimingText,
@@ -13,6 +17,7 @@ import {
   type CampaignWithStats,
 } from "../lib/campaigns/detail";
 import { savedPublicReplies } from "../lib/campaigns/types";
+import { MIN_PEOPLE } from "../lib/spine/ab";
 
 const campaign = (patch: Partial<CampaignWithStats> = {}): CampaignWithStats => ({
   id: "c1",
@@ -192,5 +197,25 @@ describe("detailPreviewContent", () => {
       campaign({ linkButtonLabel: "", trackedLinks: [{ destinationUrl: "https://a.example" }, { destinationUrl: "https://b.example", label: "" }] })
     );
     expect(p).toMatchObject({ linkUrl: "https://a.example", linkButtonLabel: "", secondLinkButtonLabel: "" });
+  });
+});
+
+describe("A/B verdict", () => {
+  const analytics = { sent: 0, skipped: 0, failed: 0, clicks: 0, ctr: 0 };
+
+  it("shows the click share only once a version reached people", () => {
+    expect(variantClicks({ variant: 0, sent: 3 })).toBeNull();
+    expect(variantClicks({ variant: 0, sent: 3, people: 0, clicked: 0 })).toBeNull();
+    expect(variantClicks({ variant: 1, sent: 210, people: 200, clicked: 81 })).toEqual({ share: "41%", people: 200 });
+  });
+
+  it("names the winner with both rates, or says why there is none", () => {
+    expect(abVerdict({ ...analytics, abWinner: { variant: 1, rate: 0.4, runnerUpRate: 0.2, lift: 1 } })).toBe(
+      "Version 2 wins: 40% clicked against 20%, a gap too big to be luck. Keep it and drop the others."
+    );
+    expect(abVerdict({ ...analytics, abWinner: { variant: 0, rate: 0.5, runnerUpRate: 0.25, lift: 1 } })).toMatch(/^Main wins/);
+    expect(abVerdict({ ...analytics, abWinner: null })).toBe(
+      `No winner yet: each version needs at least ${MIN_PEOPLE} people and a gap bigger than chance.`
+    );
   });
 });

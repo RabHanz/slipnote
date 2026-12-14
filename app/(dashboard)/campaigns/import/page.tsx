@@ -11,9 +11,12 @@ import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import { IMPORT_ACCOUNT_KEY, IMPORT_QUEUE_KEY, importRowsFromCsv, type ImportRow } from "@/lib/import-queue";
 
-const SAMPLE = `keywords,dm_message,public_reply,tracked_url,opening_dm,opening_dm_button
-"yc","here it is: {link}","sent. check dms","https://events.ycombinator.com/startup-school-2026","hey! click below for the referral","send link"
-"LINK,SHOP","grab it here: {link}","dmed u",,,`;
+// Two campaigns: one using every column, one with only the required ones and two keywords.
+const SAMPLE = [
+  "keywords,dm_message,public_reply,tracked_url,opening_dm,opening_dm_button",
+  '"GUIDE","here\'s the guide: {link}","sent! check your DMs","https://yourstore.com/guide","hey! tap below and I\'ll send it","send it"',
+  '"LINK,SHOP","grab it here: {link}","sent you a DM",,,',
+].join("\n");
 
 const OPTIONAL_COLUMNS = ["name", "public_reply", "tracked_url", "opening_dm", "opening_dm_button"];
 

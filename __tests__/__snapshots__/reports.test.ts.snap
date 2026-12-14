@@ -1,0 +1,388 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`campaign report, exactly > asks only for this campaign's own rows, and the share must be on and the campaign not deleted 1`] = `
+[
+  [
+    "automation.findFirst",
+    {
+      "select": {
+        "createdAt": true,
+        "goal": true,
+        "id": true,
+        "instagramAccount": {
+          "select": {
+            "username": true,
+          },
+        },
+        "isActive": true,
+        "keywords": true,
+        "name": true,
+        "postUrl": true,
+        "reportShareSlug": true,
+        "trackedLinks": {
+          "orderBy": {
+            "createdAt": "asc",
+          },
+          "select": {
+            "_count": {
+              "select": {
+                "clicks": true,
+              },
+            },
+            "destinationUrl": true,
+            "id": true,
+            "slug": true,
+          },
+        },
+        "updatedAt": true,
+        "workspace": {
+          "select": {
+            "name": true,
+          },
+        },
+        "workspaceId": true,
+      },
+      "where": {
+        "deletedAt": null,
+        "reportShareEnabled": true,
+        "reportShareSlug": "report_123",
+      },
+    },
+  ],
+  [
+    "dmLog.groupBy",
+    {
+      "_count": {
+        "_all": true,
+      },
+      "by": [
+        "status",
+      ],
+      "where": {
+        "automationId": "automation_123",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.groupBy",
+    {
+      "_count": {
+        "_all": true,
+      },
+      "by": [
+        "matchedKeyword",
+      ],
+      "where": {
+        "automationId": "automation_123",
+        "matchedKeyword": {
+          "not": null,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.findFirst",
+    {
+      "orderBy": {
+        "dmSentAt": "desc",
+      },
+      "select": {
+        "createdAt": true,
+        "dmSentAt": true,
+      },
+      "where": {
+        "automationId": "automation_123",
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-08T00:00:00.000Z,
+          "lt": 2026-12-09T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-09T00:00:00.000Z,
+          "lt": 2026-12-10T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-10T00:00:00.000Z,
+          "lt": 2026-12-11T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-11T00:00:00.000Z,
+          "lt": 2026-12-12T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-12T00:00:00.000Z,
+          "lt": 2026-12-13T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-13T00:00:00.000Z,
+          "lt": 2026-12-14T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "dmLog.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-14T00:00:00.000Z,
+          "lt": 2026-12-15T00:00:00.000Z,
+        },
+        "status": "SENT",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-08T00:00:00.000Z,
+          "lt": 2026-12-09T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-09T00:00:00.000Z,
+          "lt": 2026-12-10T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-10T00:00:00.000Z,
+          "lt": 2026-12-11T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-11T00:00:00.000Z,
+          "lt": 2026-12-12T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-12T00:00:00.000Z,
+          "lt": 2026-12-13T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-13T00:00:00.000Z,
+          "lt": 2026-12-14T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+  [
+    "linkClick.count",
+    {
+      "where": {
+        "automationId": "automation_123",
+        "createdAt": {
+          "gte": 2026-12-14T00:00:00.000Z,
+          "lt": 2026-12-15T00:00:00.000Z,
+        },
+        "workspaceId": "workspace_123",
+      },
+    },
+  ],
+]
+`;
+
+exports[`campaign report, exactly > returns the whole report, with a day for each of the last seven 1`] = `
+{
+  "branded": false,
+  "campaign": {
+    "createdAt": 2026-05-01T00:00:00.000Z,
+    "goal": "Product link request",
+    "instagramUsername": "acme",
+    "isActive": true,
+    "keywords": [
+      "LINK",
+      "SHOP",
+    ],
+    "name": "Product Link Drop",
+    "postUrl": "https://instagram.com/p/example",
+    "updatedAt": 2026-05-20T00:00:00.000Z,
+  },
+  "daily": [
+    {
+      "clicks": 102,
+      "date": "Dec 8",
+      "sent": 1,
+    },
+    {
+      "clicks": 104,
+      "date": "Dec 9",
+      "sent": 3,
+    },
+    {
+      "clicks": 106,
+      "date": "Dec 10",
+      "sent": 5,
+    },
+    {
+      "clicks": 108,
+      "date": "Dec 11",
+      "sent": 7,
+    },
+    {
+      "clicks": 110,
+      "date": "Dec 12",
+      "sent": 9,
+    },
+    {
+      "clicks": 112,
+      "date": "Dec 13",
+      "sent": 11,
+    },
+    {
+      "clicks": 114,
+      "date": "Dec 14",
+      "sent": 13,
+    },
+  ],
+  "generatedAt": 2026-12-14T15:30:00.000Z,
+  "metrics": {
+    "clicks": 12,
+    "ctr": 60,
+    "failed": 1,
+    "latestSentAt": 2026-05-20T12:00:00.000Z,
+    "sent": 20,
+    "skipped": 2,
+  },
+  "reportUrl": "http://localhost:3000/reports/report_123",
+  "shareSlug": "report_123",
+  "topKeywords": [
+    {
+      "count": 14,
+      "keyword": "LINK",
+    },
+    {
+      "count": 6,
+      "keyword": "SHOP",
+    },
+  ],
+  "trackedLinks": [
+    {
+      "clicks": 12,
+      "destinationHost": "example.com",
+      "slug": "tracked_123",
+    },
+  ],
+  "workspace": {
+    "name": "Acme Studio",
+  },
+}
+`;

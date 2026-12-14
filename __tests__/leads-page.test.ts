@@ -166,4 +166,21 @@ describe("the leads page", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(renderToStaticMarkup(tree)).toContain('href="/api/leads?instagramAccountId=a2&amp;format=csv"');
   });
+
+  it("drops a slow reply for an account no longer picked", async () => {
+    replies["/api/instagram/accounts"] = () => ({ ok: true, body: { success: true, data: { instagramAccounts: [{ id: "a1" }, { id: "a2" }] } } });
+    let answerAll!: (r: { ok: boolean; body: unknown }) => void;
+    replies["/api/leads"] = () => new Promise((resolve) => (answerAll = resolve));
+    render();
+    await flush();
+    replies["/api/leads"] = () => ({ ok: true, body: { success: true, data: { leads: [lead({ id: "l2", value: "picked@example.com" })] } } });
+    (select(render())!.props.onChange as (id: string) => void)("a2");
+    render();
+    await flush();
+    answerAll({ ok: true, body: { success: true, data: { leads: [lead({ value: "stale@example.com" })] } } });
+    await flush();
+    const page = renderToStaticMarkup(render());
+    expect(page).toContain("picked@example.com");
+    expect(page).not.toContain("stale@example.com");
+  });
 });

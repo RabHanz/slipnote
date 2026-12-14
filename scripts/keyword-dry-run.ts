@@ -8,8 +8,8 @@
  * Exits 1 when a comment that must match exactly doesn't, or when unrelated
  * chatter matches at all; 2 when no keyword is given.
  */
-import { fuzzyKeywordMatch } from "@/lib/smart/fuzzy";
-import { matchKeywords } from "@/lib/utils/keyword-matcher";
+import { fuzzyKeywordMatch } from "../lib/smart/fuzzy";
+import { matchKeywords } from "../lib/utils/keyword-matcher";
 
 type Outcome = "exact" | "typo (smart replies on)" | "no match";
 

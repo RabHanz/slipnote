@@ -1,140 +1,98 @@
 /**
- * Keyword Matcher
+ * Decides whether a comment asks for a campaign: does its text contain any of
+ * the campaign's keywords?
  *
- * Matches comment text against a set of keywords with support for:
- * - Case-insensitive matching
- * - Whole-word or partial matching
- * - Multi-keyword OR logic (any match = true)
- * - Emoji and special character stripping
+ * Both the comment and each keyword are normalised the same way first:
+ * emoji and punctuation become spaces, case is ignored, and accents on Latin
+ * letters are dropped ("PREÇO" matches "preco" both ways). Every script works:
+ * letters are Unicode letters, not ASCII `\w`, so a Cyrillic, Devanagari or CJK
+ * keyword matches like a Latin one.
  *
- * Unicode note: the original implementation used ASCII `\w` and `\b`, which
- * treat every Cyrillic / CJK / accented letter as a "special character" and a
- * non-word char. That silently deleted all non-Latin comment text before
- * matching, so a Russian keyword like "Клод" could never match. Everything
- * here uses Unicode property escapes (`\p{L}` letters, `\p{N}` numbers) with the
- * `u` flag so non-Latin scripts work.
- *
- * Diacritics note: `\p{L}` keeps accented letters intact, which is correct, but
- * it means "PREÇO" and "preco" stay different strings and never match each
- * other. Commenters type accents inconsistently and keyboards differ, so a
- * Portuguese or Spanish campaign keyed on "preco" silently misses every
- * commenter who typed "preço", and vice versa. `foldDiacritics` closes that
- * gap on BOTH sides of the comparison.
+ * Two modes: whole word (the default; "link" doesn't fire on "linking") and
+ * partial (any substring).
  */
 
 export interface KeywordMatchResult {
   matched: boolean;
+  /** The keyword as the campaign spelled it, so the log shows the owner's word. */
   matchedKeyword: string | null;
 }
 
-/**
- * Strip emojis and special characters from text, keeping only
- * letters (any script), numbers, and whitespace.
- */
+const NO_MATCH: Readonly<KeywordMatchResult> = { matched: false, matchedKeyword: null };
+
+// Pictographs separate words like punctuation does.
+const PICTOGRAPHS =
+  /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}]/gu;
+// The invisible glue inside emoji sequences (variation selectors, the
+// zero-width joiner, the keycap mark) goes without a trace: the ZWJ also sits
+// inside words in Indic scripts and must not split them.
+const EMOJI_GLUE = /[\u{FE00}-\u{FE0F}\u{200D}\u{20E3}]/gu;
+// Letters keep their combining marks (\p{M}): a Devanagari vowel sign or a
+// decomposed accent is part of its letter, not punctuation.
+const NOT_WORD_CHAR = /[^\p{L}\p{M}\p{N}\s]/gu;
+const WORD_CHAR = "[\\p{L}\\p{M}\\p{N}]";
+
+/** Letters (any script, with their marks), numbers and single spaces; everything else gone. */
 export function stripSpecialCharacters(text: string): string {
   return text
-    .replace(
-      /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FE0F}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{200D}\u{20E3}]/gu,
-      ""
-    )
-    // Keep letters (any script) and numbers; turn everything else into a space.
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(EMOJI_GLUE, "")
+    .replace(PICTOGRAPHS, " ")
+    .replace(NOT_WORD_CHAR, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 /**
- * Remove diacritics from Latin-script text, leaving every other script byte
- * for byte identical.
+ * Drops the accents of Latin letters and leaves every other script exactly as
+ * it was.
  *
- * The scoping is the whole point and is not caution for its own sake. The
- * usual one-liner, `text.normalize("NFD").replace(/\p{M}/gu, "")`, is wrong
- * for a multi-script inbox because a combining mark is load bearing outside
- * Latin: it deletes Devanagari vowel signs ("किताब" becomes "कतब"), strips
- * Thai and Arabic vowel marks, folds Cyrillic "й" to "и" and Ukrainian "ї" to
- * "і", and turns the Japanese dakuten in "ガード" into "カート", which is a
- * different word. Only Latin marks are dropped here.
+ * Why not the usual `normalize("NFD").replace(/\p{M}/gu, "")`: outside Latin a
+ * combining mark carries meaning. It would turn Devanagari "किताब" into "कतब",
+ * strip Thai and Arabic vowels, fold Cyrillic "й" into "и" and Ukrainian "ї"
+ * into "і", and make Japanese "ガード" read "カート", another word.
  *
- * Input is decomposed first so the function behaves the same whether the
- * source text arrived precomposed (U+00E9) or decomposed (U+0065 U+0301);
- * Instagram returns both.
+ * Text is decomposed first so precomposed (U+00E9) and decomposed
+ * (U+0065 U+0301) input fold alike; Instagram sends both.
  */
 export function foldDiacritics(text: string): string {
-  let out = "";
-  let baseIsLatin = false;
-
+  let folded = "";
+  let latinBase = false;
   for (const char of text.normalize("NFD")) {
     if (/\p{M}/u.test(char)) {
-      // A mark inherits the script of the base character before it, so the
-      // base is what decides whether this mark is dropped or kept.
-      if (!baseIsLatin) out += char;
-      continue;
+      // A mark belongs to the letter before it, so that letter's script decides.
+      if (!latinBase) folded += char;
+    } else {
+      latinBase = /\p{Script=Latin}/u.test(char);
+      folded += char;
     }
-    baseIsLatin = /\p{Script=Latin}/u.test(char);
-    out += char;
   }
-
-  return out.normalize("NFC");
+  return folded.normalize("NFC");
 }
 
-/**
- * Check if a comment text matches any of the given keywords.
- *
- * Both sides are stripped of special characters and folded for Latin
- * diacritics before comparison, so "PREÇO" matches a "preco" keyword and a
- * "preço" keyword matches a "PRECO" comment.
- *
- * @param commentText - The raw comment text to check
- * @param keywords - Array of keywords to match against
- * @param wholeWordMatch - If true, keyword must be a standalone word.
- *                         If false, partial matches are allowed (e.g. "linking" matches "link")
- * @returns Match result with the first matched keyword (if any)
- */
+const normalise = (text: string) => foldDiacritics(stripSpecialCharacters(text)).toLowerCase();
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whole word: not touching another letter, mark or number on either side (`\b` is ASCII-only). */
+const wholeWord = (keyword: string) =>
+  new RegExp(`(?<!${WORD_CHAR})${escapeRegExp(keyword)}(?!${WORD_CHAR})`, "iu");
+
+/** The first keyword, in the campaign's order, that the comment contains. */
 export function matchKeywords(
   commentText: string,
   keywords: string[],
   wholeWordMatch: boolean = true
 ): KeywordMatchResult {
-  if (!commentText || keywords.length === 0) {
-    return { matched: false, matchedKeyword: null };
-  }
+  if (!commentText || keywords.length === 0) return { ...NO_MATCH };
 
-  const cleanedText = foldDiacritics(
-    stripSpecialCharacters(commentText)
-  ).toLowerCase();
-
-  if (!cleanedText) {
-    return { matched: false, matchedKeyword: null };
-  }
+  const comment = normalise(commentText);
+  if (!comment) return { ...NO_MATCH };
 
   for (const keyword of keywords) {
-    const cleanedKeyword = foldDiacritics(
-      stripSpecialCharacters(keyword)
-    ).toLowerCase();
-
-    if (!cleanedKeyword) continue;
-
-    if (wholeWordMatch) {
-      const escapedKeyword = cleanedKeyword.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
-      // Unicode-aware "whole word": the keyword must not be flanked by another
-      // letter or number. Lookarounds replace ASCII `\b`, which never fires
-      // between two non-Latin characters.
-      const regex = new RegExp(
-        `(?<![\\p{L}\\p{N}])${escapedKeyword}(?![\\p{L}\\p{N}])`,
-        "iu"
-      );
-      if (regex.test(cleanedText)) {
-        return { matched: true, matchedKeyword: keyword };
-      }
-    } else {
-      if (cleanedText.includes(cleanedKeyword)) {
-        return { matched: true, matchedKeyword: keyword };
-      }
-    }
+    const wanted = normalise(keyword);
+    if (!wanted) continue;
+    const found = wholeWordMatch ? wholeWord(wanted).test(comment) : comment.includes(wanted);
+    if (found) return { matched: true, matchedKeyword: keyword };
   }
-
-  return { matched: false, matchedKeyword: null };
+  return { ...NO_MATCH };
 }

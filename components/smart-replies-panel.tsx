@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SmartReplyItem } from "@/lib/capabilities/handlers/smart-replies";
+import { postJson } from "@/lib/post-json";
 
 const CATEGORY_LABEL: Record<string, string> = {
   keyword_only: "Just the word",
@@ -174,13 +175,7 @@ export default function SmartRepliesPanel({ accountId }: { accountId: string }) 
     setError(null);
     // Unedited words aren't sent: the server uses the assistant's own.
     const edited = drafts[item.id];
-    const reply = await fetch(`/api/smart-replies/${item.id}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...(edited ?? {}) }),
-    })
-      .then((response) => response.json())
-      .catch(() => null);
+    const reply = await postJson(`/api/smart-replies/${item.id}`, { action, ...(edited ?? {}) });
     if (!reply?.success) setError(reply?.error ?? SAVE_FAILED);
     await reload();
     setSavingId(null);

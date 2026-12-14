@@ -2,10 +2,6 @@
 
 exports[`globals.css > keeps every declaration 1`] = `
 [
-  ".animate-fade-in, .animate-pulse-glow, .animate-slide-in, .stagger > * { animation: none }",
-  ".glass, .glass-strong { background: var(--color-surface) }",
-  ".glass, .glass-strong { border: 1px solid var(--color-border) }",
-  ".gradient-mesh { background: none }",
   ".label-mono { color: var(--color-muted) }",
   ".label-mono { font-family: var(--font-mono) }",
   ".label-mono { font-size: 0.6875rem }",

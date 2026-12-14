@@ -55,6 +55,8 @@ function find(node: ReactNode, match: (el: ReactElement<Record<string, unknown>>
   }
   if (!isValidElement<Record<string, unknown>>(node)) return undefined;
   if (match(node)) return node;
+  // Look inside the page's own sub-components too (the account picker is a stub).
+  if (typeof node.type === "function" && node.type.name !== "AccountSelect") return find((node.type as (p: unknown) => ReactNode)(node.props), match);
   return find(node.props.children as ReactNode, match);
 }
 const select = (tree: ReactNode) => find(tree, (el) => typeof el.type === "function" && el.type.name === "AccountSelect");

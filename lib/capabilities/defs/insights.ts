@@ -1,16 +1,50 @@
-import { z } from "zod";
+import * as z from "zod";
 import { prisma } from "@/lib/db/client";
-import { needsYou, weekSentence, type TodayInput } from "@/lib/today";
 import { conversionInput, recordConversion } from "@/lib/spine/conversions";
-import { EVENT_TYPES } from "@/lib/spine/types";
 import { FUNNEL_BY, funnelReport } from "@/lib/spine/funnel";
 import { accountHealth } from "@/lib/spine/health";
 import { identitiesOf } from "@/lib/spine/person";
 import { journeyOf } from "@/lib/spine/provenance";
-import { CapabilityError, READ, UPDATE, defineCapability, json, q } from "../core";
+import { EVENT_TYPES } from "@/lib/spine/types";
+import { needsYou, weekSentence, type TodayInput } from "@/lib/today";
+import { CapabilityError, READ, UPDATE, defineCapability, json, q, type CapabilityContext } from "../core";
 import * as stats from "../handlers/dashboard-stats";
 
-const DAY = 86_400_000;
+/** The numbers and trails: what happened, to whom, from which post and keyword, and what it was worth. */
+
+const DAY_MS = 86_400_000;
+const daysBack = (days: number) => new Date(Date.now() - days * DAY_MS);
+
+/** "all" means every account, the same as none given. */
+const oneAccount = (id: string | undefined) => (id === "all" ? null : id);
+
+/** The Today page's to-do list, led by agent proposals still waiting on a confirm. */
+async function needsTheOwner(ctx: CapabilityContext, today: TodayInput) {
+  const waiting = await prisma.heldAction.count({
+    where: { workspaceId: ctx.workspaceId, status: "pending", expiresAt: { gt: new Date() } },
+  });
+  const needs = needsYou(today);
+  if (waiting === 0) return needs;
+  const proposal = {
+    figure: String(waiting),
+    text: `${waiting === 1 ? "agent proposal waits" : "agent proposals wait"} for a confirm.`,
+    action: "Review",
+    href: "/settings/agents",
+  };
+  return [proposal, ...needs];
+}
+
+/** The person to show, by their id or any name they are known by here; null when nobody matches. */
+async function personFor(ctx: CapabilityContext, who: { person_id?: string; username?: string; email?: string; contact_id?: string; instagramAccountId?: string }) {
+  if (who.person_id) return who.person_id;
+  const names = identitiesOf({ username: who.username, email: who.email, igsid: who.contact_id, instagramAccountId: who.instagramAccountId });
+  if (names.length === 0) throw new CapabilityError("invalid_input", "Give person_id, username, email, or contact_id with instagramAccountId.");
+  const known = await prisma.personIdentity.findFirst({
+    where: { workspaceId: ctx.workspaceId, OR: names.map(({ kind, value }) => ({ kind, value })) },
+    select: { personId: true },
+  });
+  return known?.personId ?? null;
+}
 
 export const insightCapabilities = [
   defineCapability({
@@ -42,22 +76,15 @@ export const insightCapabilities = [
     handler: async (ctx, input) => {
       const result = await stats.GET(ctx, input);
       if (result.kind !== "json" || result.status !== 200) return result;
-      const data = (result.body as { data: TodayInput }).data;
-      const holds = await prisma.heldAction.count({
-        where: { workspaceId: ctx.workspaceId, status: "pending", expiresAt: { gt: new Date() } },
-      });
-      const needs = needsYou(data);
-      if (holds > 0) {
-        needs.unshift({
-          figure: String(holds),
-          text: `${holds === 1 ? "agent proposal waits" : "agent proposals wait"} for a confirm.`,
-          action: "Review",
-          href: "/settings/agents",
-        });
-      }
+      const today = (result.body as { data: TodayInput }).data;
       return json({
         success: true,
-        data: { sentence: weekSentence(data), week: data.week, needs_you: needs, active_campaigns: data.activeAutomations },
+        data: {
+          sentence: weekSentence(today),
+          week: today.week,
+          needs_you: await needsTheOwner(ctx, today),
+          active_campaigns: today.activeAutomations,
+        },
       });
     },
   }),
@@ -71,27 +98,31 @@ export const insightCapabilities = [
     rest: { method: "GET", path: "/keywords" },
     input: z.object({ instagramAccountId: q() }),
     annotations: READ,
-    handler: async (ctx, input) => {
-      const [campaigns, f] = await Promise.all([
+    handler: async (ctx, { instagramAccountId }) => {
+      const [campaigns, lastMonth] = await Promise.all([
         prisma.automation.findMany({
-          where: { workspaceId: ctx.workspaceId, deletedAt: null, ...(input.instagramAccountId ? { instagramAccountId: input.instagramAccountId } : {}) },
+          where: { workspaceId: ctx.workspaceId, deletedAt: null, ...(instagramAccountId ? { instagramAccountId } : {}) },
           select: { id: true, name: true, keywords: true, isActive: true, matchAnyPost: true, postUrl: true },
         }),
-        funnelReport({ workspaceId: ctx.workspaceId, by: "keyword", since: new Date(Date.now() - 30 * DAY), instagramAccountId: input.instagramAccountId }),
+        funnelReport({ workspaceId: ctx.workspaceId, by: "keyword", since: daysBack(30), instagramAccountId }),
       ]);
-      const counts = new Map(f.rows.map((k) => [k.key.toLowerCase(), k]));
-      const rows = campaigns.flatMap((c) =>
-        c.keywords.map((word) => ({
-          keyword: word,
-          campaign_id: c.id,
-          campaign: c.name,
-          active: c.isActive,
-          post: c.matchAnyPost ? "any post" : c.postUrl,
-          comments_30d: counts.get(word.toLowerCase())?.matched ?? 0,
-          notes_sent_30d: counts.get(word.toLowerCase())?.dms ?? 0,
-        }))
+      // The funnel groups keywords without regard to case.
+      const countsFor = new Map(lastMonth.rows.map((row) => [row.key.toLowerCase(), row]));
+      const keywords = campaigns.flatMap((campaign) =>
+        campaign.keywords.map((keyword) => {
+          const counts = countsFor.get(keyword.toLowerCase());
+          return {
+            keyword,
+            campaign_id: campaign.id,
+            campaign: campaign.name,
+            active: campaign.isActive,
+            post: campaign.matchAnyPost ? "any post" : campaign.postUrl,
+            comments_30d: counts?.matched ?? 0,
+            notes_sent_30d: counts?.dms ?? 0,
+          };
+        })
       );
-      return json({ success: true, data: rows });
+      return json({ success: true, data: keywords });
     },
   }),
   defineCapability({
@@ -109,16 +140,10 @@ export const insightCapabilities = [
       instagramAccountId: q(),
     }),
     annotations: READ,
-    handler: async (ctx, input) =>
-      json({
-        success: true,
-        data: await funnelReport({
-          workspaceId: ctx.workspaceId,
-          by: input.by,
-          since: new Date(Date.now() - input.days * DAY),
-          instagramAccountId: input.instagramAccountId === "all" ? null : input.instagramAccountId,
-        }),
-      }),
+    handler: async (ctx, { by, days, instagramAccountId }) => {
+      const report = await funnelReport({ workspaceId: ctx.workspaceId, by, since: daysBack(days), instagramAccountId: oneAccount(instagramAccountId) });
+      return json({ success: true, data: report });
+    },
   }),
   defineCapability({
     name: "journey.get",
@@ -132,16 +157,7 @@ export const insightCapabilities = [
     input: z.object({ person_id: q(), username: q(), email: q(), contact_id: q(), instagramAccountId: q() }),
     annotations: READ,
     handler: async (ctx, input) => {
-      let personId = input.person_id ?? null;
-      if (!personId) {
-        const ids = identitiesOf({ username: input.username, email: input.email, igsid: input.contact_id, instagramAccountId: input.instagramAccountId });
-        if (ids.length === 0) throw new CapabilityError("invalid_input", "Give person_id, username, email, or contact_id with instagramAccountId.");
-        const held = await prisma.personIdentity.findFirst({
-          where: { workspaceId: ctx.workspaceId, OR: ids.map((i) => ({ kind: i.kind, value: i.value })) },
-          select: { personId: true },
-        });
-        personId = held?.personId ?? null;
-      }
+      const personId = await personFor(ctx, input);
       if (!personId) throw new CapabilityError("not_found", "Nobody by that name has commented, written or converted yet.");
       return json({ success: true, data: await journeyOf(ctx.workspaceId, personId) });
     },
@@ -162,21 +178,21 @@ export const insightCapabilities = [
       limit: z.coerce.number().int().min(1).max(500).default(100),
     }),
     annotations: READ,
-    handler: async (ctx, input) =>
-      json({
-        success: true,
-        data: await prisma.journeyEvent.findMany({
-          where: {
-            workspaceId: ctx.workspaceId,
-            ...(input.type ? { type: input.type } : {}),
-            ...(input.campaign_id ? { automationId: input.campaign_id } : {}),
-            ...(input.post_id ? { mediaId: input.post_id } : {}),
-            ...(input.instagramAccountId && input.instagramAccountId !== "all" ? { instagramAccountId: input.instagramAccountId } : {}),
-          },
-          orderBy: { occurredAt: "desc" },
-          take: input.limit,
-        }),
-      }),
+    handler: async (ctx, input) => {
+      const account = oneAccount(input.instagramAccountId);
+      const events = await prisma.journeyEvent.findMany({
+        where: {
+          workspaceId: ctx.workspaceId,
+          ...(input.type ? { type: input.type } : {}),
+          ...(input.campaign_id ? { automationId: input.campaign_id } : {}),
+          ...(input.post_id ? { mediaId: input.post_id } : {}),
+          ...(account ? { instagramAccountId: account } : {}),
+        },
+        orderBy: { occurredAt: "desc" },
+        take: input.limit,
+      });
+      return json({ success: true, data: events });
+    },
   }),
   defineCapability({
     name: "conversions.record",
@@ -189,11 +205,10 @@ export const insightCapabilities = [
     rest: { method: "POST", path: "/conversions" },
     input: conversionInput,
     annotations: UPDATE,
-    handler: async (ctx, input) =>
-      json({
-        success: true,
-        data: await recordConversion(ctx.workspaceId, input, ctx.actor.kind === "agent" ? `agent:${ctx.actor.agent}` : "owner"),
-      }),
+    handler: async (ctx, input) => {
+      const reporter = ctx.actor.kind === "agent" ? (`agent:${ctx.actor.agent}` as const) : "owner";
+      return json({ success: true, data: await recordConversion(ctx.workspaceId, input, reporter) });
+    },
   }),
   defineCapability({
     name: "accounts.health",
@@ -206,8 +221,8 @@ export const insightCapabilities = [
     rest: { method: "GET", path: "/accounts/{id}/health" },
     input: z.object({ id: z.string().min(1) }),
     annotations: { ...READ, openWorldHint: true },
-    handler: async (ctx, input) => {
-      const health = await accountHealth(ctx.workspaceId, input.id);
+    handler: async (ctx, { id }) => {
+      const health = await accountHealth(ctx.workspaceId, id);
       if (!health) throw new CapabilityError("not_found", "No such account in this workspace.");
       return json({ success: true, data: health });
     },

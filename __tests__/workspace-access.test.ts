@@ -65,4 +65,10 @@ describe("workspace access", () => {
     expect((await getCurrentWorkspaceContext())?.role).toBe("MEMBER");
     expect(m.log.find(([k]) => k === "ensure")).toEqual(["ensure", "u1", undefined]);
   });
+
+  it("gives no access when the new membership can't be read back", async () => {
+    m.created = null;
+    expect(await getCurrentWorkspaceContext()).toBeNull();
+  });
 });
+

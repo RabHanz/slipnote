@@ -1,0 +1,33 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`auth config > sends magic links through Resend by default 1`] = `
+{
+  "adapter": "adapter",
+  "callbacks": {
+    "session": [Function],
+    "signIn": [Function],
+  },
+  "events": {
+    "createUser": [Function],
+  },
+  "pages": {
+    "error": "/login",
+    "signIn": "/login",
+    "verifyRequest": "/verify-request",
+  },
+  "providers": [
+    {
+      "id": "resend",
+      "options": {
+        "apiKey": "missing-resend-api-key",
+        "from": "Slipnote <login@example.com>",
+      },
+    },
+  ],
+  "secret": "s",
+  "session": {
+    "strategy": "database",
+  },
+  "trustHost": true,
+}
+`;

@@ -23,9 +23,12 @@ vi.spyOn(console, "error").mockImplementation(() => {});
 vi.stubGlobal("fetch", async (url: string) => {
   m.urls.push(url);
   const answer = m.answers.length > 1 ? m.answers.shift() : m.answers[0];
-  if (answer === "hold") await new Promise<void>((go) => m.held.push(go));
+  if (answer && typeof answer === "object" && "held" in answer) {
+    await new Promise<void>((go) => m.held.push(go));
+    return { json: async () => (answer as { held: unknown }).held };
+  }
   if (answer instanceof Error) throw answer;
-  return { json: async () => (answer === "hold" ? m.answers[0] : answer) };
+  return { json: async () => answer };
 });
 
 const day = (date: string, sent: number, failed = 0) => ({ date, sent, failed, matched: sent + failed });
@@ -89,8 +92,27 @@ describe("today page", () => {
     expect(m.urls.at(-1)).toBe("/api/dashboard/stats?only=comments");
   });
 
-  it("shows the loading skeleton until stats arrive", async () => {
-    m.answers = [{ success: false }];
-    expect((await open()).html).toContain('aria-busy="true"');
+  it("says so when the stats can't be loaded, instead of loading forever", async () => {
+    for (const answer of [{ success: false }, new Error("offline")]) {
+      m.answers = [answer];
+      const html = (await open()).html;
+      expect(html).not.toContain('aria-busy="true"');
+      expect(html).toContain("could not be loaded");
+    }
+  });
+
+  it("drops a late answer for a filter already left", async () => {
+    const page = await open();
+    const threads = () => page.one((n) => n.tag === "activity-threads", "threads");
+    const stale = { success: true, data: stats({ week: { matched: 99, sent: 0, failed: 0, clicks: 0, leads: 0 } }) };
+    const fresh = { success: true, data: stats({ week: { matched: 7, sent: 7, failed: 0, clicks: 0, leads: 0 } }) };
+    m.answers = [{ held: stale }, fresh];
+    await page.act(() => (threads().props.onCommentsOnly as (v: boolean) => void)(true));
+    await page.act(() => (threads().props.onCommentsOnly as (v: boolean) => void)(false));
+    expect(m.urls.slice(-2)).toEqual(["/api/dashboard/stats?only=comments", "/api/dashboard/stats"]);
+    m.held.forEach((go) => go());
+    await page.act(() => {});
+    expect(page.html).toContain("7 comments hit a keyword.");
+    expect(page.html).not.toContain("99 comments");
   });
 });

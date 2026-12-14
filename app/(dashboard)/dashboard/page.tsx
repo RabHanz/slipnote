@@ -1,12 +1,5 @@
 "use client";
 
-/**
- * Today
- *
- * What happened this week in one sentence, what needs the owner, a 14-day
- * chart of notes sent, and the latest comment-to-DM exchanges.
- */
-
 import ActivityThreads, { type ActivityThread } from "@/components/activity-threads";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -42,69 +35,71 @@ interface TodayStats {
   activity: ActivityThread[];
 }
 
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function ago(iso: string): string {
-  const minutes = Math.max(
-    0,
-    Math.round((Date.now() - new Date(iso).getTime()) / 60_000),
-  );
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`;
-  return `${Math.round(minutes / 1440)}d`;
-}
+const TOP_KEYWORDS_SHOWN = 5;
 
-export default function TodayPage() {
+/**
+ * The stats for the chosen account and activity filter. A late answer for a
+ * choice already left is dropped, so switching quickly can't show the wrong
+ * account. `failed` is set when the first load gets no stats.
+ */
+function useTodayStats(accountId: string, commentsOnly: boolean) {
   const [stats, setStats] = useState<TodayStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedAccountId, setSelectedAccountId] = useState("all");
-  const [commentsOnly, setCommentsOnly] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    if (selectedAccountId !== "all")
-      params.set("instagramAccountId", selectedAccountId);
-    if (commentsOnly) params.set("only", "comments");
-    fetch(`/api/dashboard/stats${params.size ? `?${params}` : ""}`)
+    let current = true;
+    const query = new URLSearchParams();
+    if (accountId !== "all") query.set("instagramAccountId", accountId);
+    if (commentsOnly) query.set("only", "comments");
+    fetch(`/api/dashboard/stats${query.size ? `?${query}` : ""}`)
       .then((r) => r.json())
-      .then((data) => {
-        if (data.success) setStats(data.data);
+      .then((reply) => {
+        if (!current) return;
+        if (reply.success) setStats(reply.data);
+        setFailed(!reply.success);
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [selectedAccountId, commentsOnly]);
+      .catch((error) => {
+        console.error(error);
+        if (current) setFailed(true);
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [accountId, commentsOnly]);
 
-  if (loading || !stats) {
-    return (
-      <div className="grid gap-10 lg:grid-cols-[1.6fr_1fr]" aria-busy="true">
-        <div className="space-y-4">
-          <div className="h-12 w-4/5 bg-surface-hover" />
-          <div className="h-12 w-3/5 bg-surface-hover" />
-          <div className="mt-8 h-48 bg-surface-hover/60" />
-        </div>
-        <div className="h-64 bg-surface-hover/60" />
-      </div>
-    );
+  return { stats, loading, failed, setLoading };
+}
+
+/** Today: the week in one sentence, what needs the owner, a 14-day chart and the latest exchanges. */
+export default function TodayPage() {
+  const [accountId, setAccountId] = useState("all");
+  const [commentsOnly, setCommentsOnly] = useState(false);
+  const { stats, loading, failed, setLoading } = useTodayStats(accountId, commentsOnly);
+
+  if (!loading && !stats && failed) {
+    return <p className="py-10 text-sm text-error">Today&rsquo;s numbers could not be loaded. Refresh the page to try again.</p>;
   }
-
-  const needs = needsYou(stats);
+  if (loading || !stats) return <Skeleton />;
 
   return (
     <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[1.6fr_1fr]">
       <section className="min-w-0 max-lg:contents">
         <div className="max-lg:order-1">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="label-mono">
-              Last 7 days
-            </p>
+            <p className="label-mono">Last 7 days</p>
             {stats.instagramAccounts.length > 1 && (
               <AccountSelect
                 accounts={stats.instagramAccounts}
-                value={selectedAccountId}
+                value={accountId}
                 onChange={(id) => {
                   setLoading(true);
-                  setSelectedAccountId(id);
+                  setAccountId(id);
                 }}
               />
             )}
@@ -114,12 +109,8 @@ export default function TodayPage() {
 
         <div className="min-w-0 max-lg:order-3">
           <Chart days={stats.days} />
-
           <ActivityThreads threads={stats.activity} commentsOnly={commentsOnly} onCommentsOnly={setCommentsOnly} />
-          <Link
-            href="/logs"
-            className="mt-3 inline-block text-sm text-accent hover:underline"
-          >
+          <Link href="/logs" className="mt-3 inline-block text-sm text-accent hover:underline">
             Every delivery, with its reason
           </Link>
         </div>
@@ -127,70 +118,10 @@ export default function TodayPage() {
 
       <aside className="min-w-0 max-lg:contents">
         <div className="max-lg:order-2">
-          <h2 className="label-mono border-b border-foreground pb-2">
-            Needs you
-          </h2>
-          {needs.length === 0 ? (
-            <p className="py-4 text-sm text-muted">
-              Nothing right now.{" "}
-              {plural(stats.activeAutomations, "keyword is", "keywords are")}{" "}
-              listening.
-            </p>
-          ) : (
-            <ul>
-              {needs.map((n) => (
-                <li key={n.href + n.text} className="border-b border-border">
-                  <Link
-                    href={n.href}
-                    className="group flex items-baseline gap-4 py-4"
-                  >
-                    <span className="w-10 shrink-0 font-display text-4xl leading-none text-accent">
-                      {n.figure}
-                    </span>
-                    <span className="text-sm text-foreground">
-                      {n.text}{" "}
-                      <span className="whitespace-nowrap text-accent group-hover:underline">
-                        {n.action} →
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <NeedsYou stats={stats} />
         </div>
-
         <div className="max-lg:order-4">
-          <h2 className="label-mono mt-10 border-b border-foreground pb-2 max-lg:mt-0">
-            Keywords by notes sent
-          </h2>
-          {stats.topKeywords.length === 0 ? (
-            <p className="py-4 text-sm text-muted">
-              No keyword has matched a comment yet.
-            </p>
-          ) : (
-            <ol>
-              {stats.topKeywords.slice(0, 5).map((k) => {
-                const top = stats.topKeywords[0]?.count || 1;
-                return (
-                  <li key={k.keyword} className="border-b border-border py-3">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-mono text-sm tracking-wide">
-                        {k.keyword}
-                      </span>
-                      <span className="font-display text-xl">{k.count}</span>
-                    </div>
-                    <div className="mt-1.5 h-1 bg-surface-hover">
-                      <div
-                        className="h-1 bg-foreground"
-                        style={{ width: `${(k.count / top) * 100}%` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          <TopKeywords keywords={stats.topKeywords} />
           <Link
             href="/campaigns/new"
             className="mt-6 inline-block rounded bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
@@ -200,6 +131,73 @@ export default function TodayPage() {
         </div>
       </aside>
     </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div className="grid gap-10 lg:grid-cols-[1.6fr_1fr]" aria-busy="true">
+      <div className="space-y-4">
+        <div className="h-12 w-4/5 bg-surface-hover" />
+        <div className="h-12 w-3/5 bg-surface-hover" />
+        <div className="mt-8 h-48 bg-surface-hover/60" />
+      </div>
+      <div className="h-64 bg-surface-hover/60" />
+    </div>
+  );
+}
+
+function NeedsYou({ stats }: { stats: TodayStats }) {
+  const needs = needsYou(stats);
+  return (
+    <>
+      <h2 className="label-mono border-b border-foreground pb-2">Needs you</h2>
+      {needs.length === 0 ? (
+        <p className="py-4 text-sm text-muted">
+          Nothing right now. {plural(stats.activeAutomations, "keyword is", "keywords are")} listening.
+        </p>
+      ) : (
+        <ul>
+          {needs.map((need) => (
+            <li key={need.href + need.text} className="border-b border-border">
+              <Link href={need.href} className="group flex items-baseline gap-4 py-4">
+                <span className="w-10 shrink-0 font-display text-4xl leading-none text-accent">{need.figure}</span>
+                <span className="text-sm text-foreground">
+                  {need.text} <span className="whitespace-nowrap text-accent group-hover:underline">{need.action} →</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** The top keywords by notes sent, each with a bar against the busiest. */
+function TopKeywords({ keywords }: { keywords: TodayStats["topKeywords"] }) {
+  const busiest = keywords[0]?.count || 1;
+  return (
+    <>
+      <h2 className="label-mono mt-10 border-b border-foreground pb-2 max-lg:mt-0">Keywords by notes sent</h2>
+      {keywords.length === 0 ? (
+        <p className="py-4 text-sm text-muted">No keyword has matched a comment yet.</p>
+      ) : (
+        <ol>
+          {keywords.slice(0, TOP_KEYWORDS_SHOWN).map((k) => (
+            <li key={k.keyword} className="border-b border-border py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="font-mono text-sm tracking-wide">{k.keyword}</span>
+                <span className="font-display text-xl">{k.count}</span>
+              </div>
+              <div className="mt-1.5 h-1 bg-surface-hover">
+                <div className="h-1 bg-foreground" style={{ width: `${(k.count / busiest) * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }
 

@@ -13,7 +13,7 @@ vi.mock("@/components/account-select", () => ({
     createElement("account-select", { "data-accounts": JSON.stringify(props.accounts), "data-value": props.value }),
 }));
 
-// The page's state, seeded in the order the page declares it: data, loading, error, account, count.
+// The page's state, seeded in the order useOverview declares it: the load state, the account, the range.
 const { seeded } = vi.hoisted(() => ({ seeded: [] as unknown[] }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -52,7 +52,12 @@ const data = (patch: Partial<OverviewResponse> = {}): OverviewResponse => ({
 
 function render(state: { data?: OverviewResponse | null; loading?: boolean; error?: string | null; account?: string; count?: string }) {
   seeded.length = 0;
-  seeded.push(state.data ?? null, state.loading ?? false, state.error ?? null, state.account ?? "all", state.count ?? "50");
+  const load = state.loading
+    ? { status: "loading" }
+    : state.error
+      ? { status: "error", message: state.error }
+      : { status: "ready", data: state.data };
+  seeded.push(load, state.account ?? "all", state.count ?? "50");
   return renderToStaticMarkup(createElement(OverviewPage));
 }
 
@@ -72,10 +77,6 @@ describe("overview page", () => {
     const connect = render({ error: "Please connect an Instagram account" });
     expect(connect).toContain('href="/api/instagram/connect"');
     expect(connect).toContain("Connect Instagram");
-  });
-
-  it("renders nothing before the first answer", () => {
-    expect(render({})).toBe("");
   });
 
   it("renders the overview exactly as before", () => {

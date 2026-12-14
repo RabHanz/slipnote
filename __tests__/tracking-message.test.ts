@@ -47,7 +47,7 @@ describe("replaceUrlWithTrackedPlaceholder", () => {
 
 describe("renderMessageWithoutLink", () => {
   it("greets by name or 'there' and drops every link token", () => {
-    expect(renderMessageWithoutLink({ message: "Hi {USERNAME}, here: {link}  {Link} enjoy", commenterName: "sam" })).toBe("Hi sam, here:  enjoy");
+    expect(renderMessageWithoutLink({ message: "Hi {USERNAME}, here: {link}  {Link} enjoy", commenterName: "sam" })).toBe("Hi sam, here: enjoy");
     expect(renderMessageWithoutLink({ message: "  Hi {username}! {link}", commenterName: null })).toBe("Hi there!");
     expect(renderMessageWithoutLink({ message: "Hi {username}" })).toBe("Hi there");
     expect(renderMessageWithoutLink({ message: "Hi {username}", commenterName: "" })).toBe("Hi");
@@ -85,5 +85,16 @@ describe("renderMessageWithTracking", () => {
   it("only personalises without a tracked link", () => {
     expect(renderMessageWithTracking({ message: "Hi {username} {link}" })).toBe("Hi there {link}");
     expect(renderMessageWithTracking({ message: "Hi {username}", trackedLinks: [] })).toBe("Hi there");
+  });
+});
+
+describe("fixes in the rewrite", () => {
+  it("inserts a name with $ signs as typed", () => {
+    expect(renderMessageWithTracking({ message: "Hi {username}", commenterName: "Ca$$h $& $'" })).toBe("Hi Ca$$h $& $'");
+    expect(renderMessageWithoutLink({ message: "Hi {username}", commenterName: "$`x" })).toBe("Hi $`x");
+  });
+
+  it("leaves one space where several link tokens were", () => {
+    expect(renderMessageWithoutLink({ message: "here: {link}  {Link} enjoy", commenterName: "s" })).toBe("here: enjoy");
   });
 });

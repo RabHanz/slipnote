@@ -1,39 +1,29 @@
 /**
- * Tiny stale-while-revalidate cache backed by sessionStorage.
- *
- * Instagram API calls (profile picture, the post library) are slow, so we show
- * the last cached copy instantly and refresh in the background. Cache lives for
- * the browser tab session; entries older than the caller's max age are treated
- * as stale (still shown, but the caller should revalidate).
+ * Stale-while-revalidate for slow Instagram reads (profile picture, the post
+ * library): show the copy this tab saved last, then refresh in the background.
+ * Entries live in sessionStorage; one older than the caller's max age is still
+ * returned, marked stale, so the caller knows to fetch again.
  */
 
-interface Entry<T> {
-  data: T;
-  ts: number;
-}
+const miss = () => ({ data: null, stale: true });
 
-export function readCache<T>(
-  key: string,
-  maxAgeMs: number
-): { data: T | null; stale: boolean } {
-  if (typeof window === "undefined") return { data: null, stale: true };
+export function readCache<T>(key: string, maxAgeMs: number): { data: T | null; stale: boolean } {
+  if (typeof window === "undefined") return miss();
   try {
     const raw = window.sessionStorage.getItem(key);
-    if (!raw) return { data: null, stale: true };
-    const entry = JSON.parse(raw) as Entry<T>;
-    return { data: entry.data, stale: Date.now() - entry.ts > maxAgeMs };
+    if (!raw) return miss();
+    const { data, ts } = JSON.parse(raw) as { data: T; ts: number };
+    return { data, stale: Date.now() - ts > maxAgeMs };
   } catch {
-    return { data: null, stale: true };
+    // Unreadable entry or storage switched off: treat as a miss.
+    return miss();
   }
 }
 
 export function writeCache<T>(key: string, data: T): void {
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(
-      key,
-      JSON.stringify({ data, ts: Date.now() })
-    );
+    window.sessionStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }));
   } catch {
     // Storage full or unavailable — caching is best-effort.
   }

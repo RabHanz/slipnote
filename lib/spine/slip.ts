@@ -1,32 +1,46 @@
 import { slipRef, withSlip } from "./links";
 import { recordEvent } from "./record";
 
-/** The key the slip is derived with. Changing it changes every slip, so it follows the instance's own secret. */
+/** What a campaign needs for its links to carry a slip. */
+type SlippableCampaign = {
+  id: string;
+  workspaceId: string;
+  instagramAccountId: string;
+  trackedLinks?: Array<{ slug: string }> | null;
+};
+
+/**
+ * The key slips are derived with: the instance's own secret, so slips differ
+ * between instances. Changing it changes every slip from then on, so it is read,
+ * in this order, from settings that already never change.
+ */
 function slipSecret(): string {
   return process.env.ENCRYPTION_KEY ?? process.env.NEXTAUTH_SECRET ?? "slipnote";
 }
 
 /**
- * Give this person their slip for this campaign and put it on the campaign's
- * links. Called once per recipient, at the one place every send passes through.
+ * Hand one person their slip for one campaign, and return the campaign with that
+ * slip on every tracked link. Every send passes through here once per recipient.
+ * The issue is recorded before any link goes out, under a key that makes a
+ * retried send record it only once; a campaign with no links gets no slip.
  */
-export async function issueSlip<
-  T extends { id: string; workspaceId: string; instagramAccountId: string; trackedLinks?: Array<{ slug: string }> | null },
->(automation: T, igsid: string): Promise<T> {
-  if (!automation.trackedLinks?.length) return automation;
-  const slip = slipRef(slipSecret(), automation.id, igsid);
+export async function issueSlip<T extends SlippableCampaign>(campaign: T, igsid: string): Promise<T> {
+  const { id: automationId, workspaceId, instagramAccountId, trackedLinks } = campaign;
+  if (!trackedLinks?.length) return campaign;
+
+  const slip = slipRef(slipSecret(), automationId, igsid);
   await recordEvent({
-    workspaceId: automation.workspaceId,
+    workspaceId,
     type: "slip.issued",
-    key: `slip:${automation.id}:${igsid}`,
+    key: `slip:${automationId}:${igsid}`,
     occurredAt: new Date(),
     actor: "system",
     origin: "worker",
-    instagramAccountId: automation.instagramAccountId,
-    automationId: automation.id,
+    instagramAccountId,
+    automationId,
     igsid,
     slip,
     standalone: true,
   });
-  return { ...automation, trackedLinks: withSlip(automation.trackedLinks, slip) };
+  return { ...campaign, trackedLinks: withSlip(trackedLinks, slip) };
 }

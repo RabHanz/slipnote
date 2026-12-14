@@ -121,3 +121,41 @@ describe("diagnostics page", () => {
     expect(page.html).toContain("Fridge sheet");
   });
 });
+
+describe("diagnostics page: when loading fails", () => {
+  it("says the report didn't load, instead of a blank panel forever", async () => {
+    m.answer = new Error("offline");
+    const html = (await render()).html;
+    expect(html).toContain("Diagnostics didn't load (no answer from the server). Try Refresh in a minute.");
+    expect(html).not.toContain("h-64");
+  });
+
+  it("shows a refusal, not empty lists that would read as all clear", async () => {
+    m.answer = { success: false, error: "Redis is down" };
+    const html = (await render()).html;
+    expect(html).toContain("Diagnostics didn't load (Redis is down).");
+    expect(html).not.toContain("No DM failures or skips.");
+    expect(html).not.toContain("Needs attention");
+  });
+
+  it("keeps the last report under a note when a refresh fails, and clears the note on success", async () => {
+    const page = await render();
+    m.answer = { success: false };
+    await page.click(page.byText("button", "Refresh"));
+    expect(page.html).toContain("Refresh failed (the server refused). Below is the last report that loaded.");
+    expect(page.html).toContain("Fridge sheet");
+    m.answer = { success: true, data: full };
+    await page.click(page.byText("button", "Refresh"));
+    expect(page.html).not.toContain("Refresh failed");
+  });
+
+  it("shows Refreshing… and blocks a second refresh while one runs", async () => {
+    const page = await render();
+    m.holding = true;
+    await page.click(page.byText("button", "Refresh"));
+    expect(page.byText("button", "Refreshing…").props.disabled).toBe(true);
+    release();
+    await page.act(() => {});
+    expect(page.byText("button", "Refresh").props.disabled).toBe(false);
+  });
+});

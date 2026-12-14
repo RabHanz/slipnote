@@ -343,7 +343,7 @@ describe("inbox: replying", () => {
     const page = await typed("hello");
     await page.keyDown(composer(page), "Enter");
     expect(composer(page).props.value).toBe("hello");
-    expect(page.html).toContain('<p class="mb-2 text-xs text-error">This account reached Instagram&#x27;s hourly message limit.</p>'.replace("&#x27;", "'"));
+    expect(page.html).toContain("<p class=\"mb-2 text-xs text-error\">This account reached Instagram's hourly message limit.</p>");
     expect(page.html).not.toContain("hello</p>");
   });
 

@@ -1,0 +1,89 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`scripts/keyword-dry-run.ts > fails when a comment that should not match does 1`] = `
+"
+post
+  "post"                       exact
+  "post"                       exact
+  "Post"                       exact
+  "post!"                      exact
+  "post 🙏"                    exact
+  "🔥post🔥"                   exact
+  "post please"                exact
+  "\\"post\\""                   exact
+  "#post"                      exact
+  "post."                      exact
+  "posttt"                     typo (smart replies on)
+  "pos"                        typo (smart replies on)
+  "pots"                       typo (smart replies on)
+  "I want the post one"        exact
+  "posts"                      typo (smart replies on)
+  "great post"                 exact
+  "🔥🔥🔥"                     no match
+
+1 unexpected outcomes
+"
+`;
+
+exports[`scripts/keyword-dry-run.ts > prints how each typed variant matches, and passes when the expected ones hold 1`] = `
+"
+START
+  "START"                      exact
+  "start"                      exact
+  "Start"                      exact
+  "START!"                     exact
+  "START 🙏"                   exact
+  "🔥start🔥"                  exact
+  "start please"               exact
+  "\\"START\\""                  exact
+  "#start"                     exact
+  "START."                     exact
+  "starttt"                    typo (smart replies on)
+  "star"                       typo (smart replies on)
+  "strat"                      typo (smart replies on)
+  "I want the start one"       exact
+  "starts"                     typo (smart replies on)
+  "great post"                 no match
+  "🔥🔥🔥"                     no match
+
+GO
+  "GO"                         exact
+  "go"                         exact
+  "Go"                         exact
+  "GO!"                        exact
+  "GO 🙏"                      exact
+  "🔥go🔥"                     exact
+  "go please"                  exact
+  "\\"GO\\""                     exact
+  "#go"                        exact
+  "GO."                        exact
+  "gooo"                       typo (smart replies on)
+  "g"                          no match
+  "goundefined"                no match
+  "I want the go one"          exact
+  "gos"                        no match
+  "great post"                 no match
+  "🔥🔥🔥"                     no match
+
+Build
+  "Build"                      exact
+  "build"                      exact
+  "Build"                      exact
+  "Build!"                     exact
+  "Build 🙏"                   exact
+  "🔥build🔥"                  exact
+  "build please"               exact
+  "\\"Build\\""                  exact
+  "#build"                     exact
+  "Build."                     exact
+  "builddd"                    typo (smart replies on)
+  "buil"                       typo (smart replies on)
+  "bulid"                      typo (smart replies on)
+  "I want the build one"       exact
+  "builds"                     typo (smart replies on)
+  "great post"                 no match
+  "🔥🔥🔥"                     no match
+
+all expected outcomes held
+"
+`;

@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CampaignRow, type CampaignRowProps } from "../components/campaign-list/campaign-row";
 import {
   buildPostMediaLookup,
   campaignBadges,
@@ -167,5 +170,60 @@ describe("campaigns list", () => {
       thumbs: { img: "https://cdn/img.jpg", reel: "https://cdn/reel.jpg", carousel: "https://cdn/c.jpg" },
       videos: { reel: "https://cdn/reel.mp4" },
     });
+  });
+});
+
+describe("campaign row", () => {
+  const noop = () => {};
+  const render = (patch: Partial<CampaignListItem>, extra: Partial<CampaignRowProps> = {}) =>
+    renderToStaticMarkup(
+      createElement(CampaignRow, {
+        campaign: item(patch),
+        copied: false,
+        onOpen: noop,
+        onPlay: noop,
+        onToggle: noop,
+        onCopyPostUrl: noop,
+        onDuplicate: noop,
+        onDelete: noop,
+        ...extra,
+      })
+    );
+
+  it("shows the words, labels, message, link and numbers", () => {
+    const html = render({
+      provenance: { label: "Added by an agent" },
+      requireFollow: true,
+      trackedLinks: [link(1), link(2)],
+      analytics: { runs: 12, sent: 10, skipped: 1, failed: 2, clicks: 4, ctr: 40, topKeywords: [{ keyword: "fridge", count: 7 }] },
+    });
+    const text = html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+    expect(text).toContain("|Fridge · sheet|Added by an agent|Fridge sheet|@brand|Active|Follow gate|2 links|");
+    expect(text).toContain("|“Here is the {link}”|https://sn.test/r/s1|");
+    expect(text).toContain("|12 runs|·|40% CTR|·|10 sent|·|1 skipped|·|2 failed|·|4 clicks|fridge: 7|");
+    expect(html).toContain('<span class="font-medium text-foreground">12 runs</span>');
+    expect(html).toContain("<span>10 sent</span>");
+    expect(text).toContain("|Copy URL|");
+    expect(html).toContain("bg-accent");
+    expect(html).toContain("left-6");
+  });
+
+  it("shows a paused row without a post URL, thumbnail or menu open", () => {
+    const html = render({ isActive: false, postUrl: null });
+    expect(html).toContain(">Paused<");
+    expect(html).toContain("bg-zinc-300");
+    expect(html).not.toContain("Copy URL");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("Duplicate");
+  });
+
+  it("plays a reel in place, opens other posts on Instagram, and says when copied", () => {
+    const reel = render({}, { thumbnail: "https://cdn/t.jpg", videoUrl: "https://cdn/v.mp4", copied: true });
+    expect(reel).toContain('aria-label="Play reel preview"');
+    expect(reel).toContain('alt="Campaign reel"');
+    expect(reel).toContain("Copied!");
+    const post = render({}, { thumbnail: "https://cdn/t.jpg" });
+    expect(post).toContain('href="https://ig.test/p/1"');
+    expect(post).toContain('alt="Campaign post"');
   });
 });

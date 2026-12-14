@@ -1,0 +1,878 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`message sends > puts every send on the wire exactly as before 1`] = `
+[
+  {
+    "body": {
+      "message": {
+        "text": "hello",
+      },
+      "recipient": {
+        "comment_id": "c1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "buttons": [
+              {
+                "payload": "PAY",
+                "title": "A very long button t",
+                "type": "postback",
+              },
+            ],
+            "template_type": "button",
+            "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          },
+          "type": "template",
+        },
+      },
+      "recipient": {
+        "comment_id": "c1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "buttons": [
+              {
+                "payload": "PAY2",
+                "title": "Tap",
+                "type": "postback",
+              },
+            ],
+            "template_type": "button",
+            "text": "hi",
+          },
+          "type": "template",
+        },
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "buttons": [
+              {
+                "title": "Open the guide right",
+                "type": "web_url",
+                "url": "https://x.test/a",
+              },
+              {
+                "payload": "MORE",
+                "title": "More",
+                "type": "postback",
+              },
+              {
+                "title": "Third",
+                "type": "web_url",
+                "url": "https://x.test/c",
+              },
+            ],
+            "template_type": "button",
+            "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          },
+          "type": "template",
+        },
+      },
+      "recipient": {
+        "comment_id": "c1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "text": "plain",
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "buttons": [
+              {
+                "title": "Open the guide right",
+                "type": "web_url",
+                "url": "https://x.test/a",
+              },
+            ],
+            "template_type": "button",
+            "text": "links",
+          },
+          "type": "template",
+        },
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": "thanks",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/c1/replies",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "url": "https://x.test/m/t/a.pdf",
+          },
+          "type": "file",
+        },
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "quick_replies": [
+          {
+            "content_type": "text",
+            "payload": "P0",
+            "title": "Option number 0 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P1",
+            "title": "Option number 1 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P2",
+            "title": "Option number 2 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P3",
+            "title": "Option number 3 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P4",
+            "title": "Option number 4 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P5",
+            "title": "Option number 5 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P6",
+            "title": "Option number 6 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P7",
+            "title": "Option number 7 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P8",
+            "title": "Option number 8 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P9",
+            "title": "Option number 9 is l",
+          },
+          {
+            "content_type": "text",
+            "payload": "P10",
+            "title": "Option number 10 is ",
+          },
+          {
+            "content_type": "text",
+            "payload": "P11",
+            "title": "Option number 11 is ",
+          },
+          {
+            "content_type": "text",
+            "payload": "P12",
+            "title": "Option number 12 is ",
+          },
+        ],
+        "text": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "message": {
+        "attachment": {
+          "payload": {
+            "elements": [
+              {
+                "buttons": [
+                  {
+                    "title": "Open",
+                    "type": "web_url",
+                    "url": "https://x.test/p",
+                  },
+                ],
+                "default_action": {
+                  "type": "web_url",
+                  "url": "https://x.test/p",
+                },
+                "image_url": "https://x.test/i.png",
+                "subtitle": "ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+                "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+              },
+              {
+                "title": "Bare",
+              },
+              {
+                "buttons": [
+                  {
+                    "title": "Read the whole thing",
+                    "type": "web_url",
+                    "url": "https://x.test/q",
+                  },
+                ],
+                "default_action": {
+                  "type": "web_url",
+                  "url": "https://x.test/q",
+                },
+                "title": "Labelled",
+              },
+              {
+                "title": "Extra 0",
+              },
+              {
+                "title": "Extra 1",
+              },
+              {
+                "title": "Extra 2",
+              },
+              {
+                "title": "Extra 3",
+              },
+              {
+                "title": "Extra 4",
+              },
+              {
+                "title": "Extra 5",
+              },
+              {
+                "title": "Extra 6",
+              },
+            ],
+            "template_type": "generic",
+          },
+          "type": "template",
+        },
+      },
+      "recipient": {
+        "id": "u1",
+      },
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+  {
+    "body": {
+      "recipient": {
+        "id": "u1",
+      },
+      "sender_action": "typing_on",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/acct/messages",
+    "query": {},
+  },
+]
+`;
+
+exports[`messenger profile > sets, reads and clears ice breakers and the menu 1`] = `
+[
+  {},
+  [
+    {
+      "payload": "P0",
+      "question": "Q0",
+    },
+  ],
+  [
+    {
+      "payload": "P1",
+      "question": "Q1",
+    },
+  ],
+  [],
+  {},
+  {},
+  {},
+]
+`;
+
+exports[`messenger profile > sets, reads and clears ice breakers and the menu 2`] = `
+[
+  {
+    "body": {
+      "ice_breakers": [
+        {
+          "call_to_actions": [
+            {
+              "payload": "P0",
+              "question": "Q0",
+            },
+            {
+              "payload": "P1",
+              "question": "Q1",
+            },
+            {
+              "payload": "P2",
+              "question": "Q2",
+            },
+            {
+              "payload": "P3",
+              "question": "Q3",
+            },
+          ],
+        },
+      ],
+      "platform": "instagram",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {},
+  },
+  {
+    "body": undefined,
+    "headers": {
+      "Authorization": "Bearer tok",
+    },
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {
+      "fields": "ice_breakers",
+      "platform": "instagram",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {
+      "Authorization": "Bearer tok",
+    },
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {
+      "fields": "ice_breakers",
+      "platform": "instagram",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {
+      "Authorization": "Bearer tok",
+    },
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {
+      "fields": "ice_breakers",
+      "platform": "instagram",
+    },
+  },
+  {
+    "body": {
+      "fields": [
+        "ice_breakers",
+      ],
+      "platform": "instagram",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "DELETE",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {},
+  },
+  {
+    "body": {
+      "persistent_menu": [
+        {
+          "call_to_actions": [
+            {
+              "payload": "PB",
+              "title": "A postback title longer than t",
+              "type": "postback",
+            },
+            {
+              "title": "Site",
+              "type": "web_url",
+              "url": "https://x.test",
+            },
+            {
+              "payload": "M0",
+              "title": "M0",
+              "type": "postback",
+            },
+            {
+              "payload": "M1",
+              "title": "M1",
+              "type": "postback",
+            },
+            {
+              "payload": "M2",
+              "title": "M2",
+              "type": "postback",
+            },
+          ],
+          "locale": "default",
+        },
+      ],
+      "platform": "instagram",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "POST",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {},
+  },
+  {
+    "body": {
+      "fields": [
+        "persistent_menu",
+      ],
+      "platform": "instagram",
+    },
+    "headers": {
+      "Authorization": "Bearer tok",
+      "Content-Type": "application/json",
+    },
+    "host": "graph.instagram.com",
+    "method": "DELETE",
+    "path": "/v99.0/ig1/messenger_profile",
+    "query": {},
+  },
+]
+`;
+
+exports[`reads > puts every read on the wire exactly as before 1`] = `
+{
+  "assigned": [
+    "1",
+    "2",
+  ],
+  "assignedEmpty": [],
+  "comments": [
+    {
+      "id": "c1",
+      "text": "hi",
+      "timestamp": "t",
+    },
+  ],
+  "conversations": [
+    {
+      "id": "k1",
+    },
+  ],
+  "conversationsEmpty": [],
+  "debug": {
+    "data": {
+      "is_valid": true,
+    },
+  },
+  "insights": {
+    "reach": 0,
+    "saved": 0,
+    "views": 5,
+  },
+  "longLived": {
+    "accessToken": "long",
+    "expiresIn": 100,
+  },
+  "longLivedDefault": {
+    "accessToken": "long2",
+    "expiresIn": 5184000,
+  },
+  "media": [
+    {
+      "id": "p1",
+    },
+  ],
+  "mediaById": [
+    {
+      "id": "p2",
+    },
+  ],
+  "mediaInfo": {
+    "caption": "cap",
+    "permalink": "https://ig/p/1",
+    "timestamp": "2026-01-01",
+  },
+  "mediaInfoEmpty": {
+    "caption": "",
+    "permalink": "",
+    "timestamp": "",
+  },
+  "messages": [
+    {
+      "id": "msg1",
+      "message": "yo",
+    },
+  ],
+  "messagesEmpty": [],
+  "refreshed": {
+    "accessToken": "fresh",
+    "expiresIn": 200,
+  },
+  "refreshedDefault": {
+    "accessToken": "fresh2",
+    "expiresIn": 5184000,
+  },
+  "userById": {
+    "id": "a",
+    "user_id": "b",
+    "username": "u",
+  },
+  "userMe": {
+    "id": "a",
+    "user_id": "b",
+    "username": "u",
+  },
+}
+`;
+
+exports[`reads > puts every read on the wire exactly as before 2`] = `
+[
+  {
+    "body": undefined,
+    "headers": {
+      "Authorization": "Bearer tok",
+    },
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/m1",
+    "query": {
+      "fields": "caption,permalink,timestamp",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {
+      "Authorization": "Bearer tok",
+    },
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/m1",
+    "query": {
+      "fields": "caption,permalink,timestamp",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/m1/comments",
+    "query": {
+      "access_token": "tok",
+      "fields": "id,text,from,timestamp",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/conversations",
+    "query": {
+      "access_token": "tok",
+      "fields": "participants,updated_time,messages.limit(1){message,from,created_time}",
+      "limit": "50",
+      "platform": "instagram",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/conversations",
+    "query": {
+      "access_token": "tok",
+      "fields": "participants,updated_time,messages.limit(1){message,from,created_time}",
+      "limit": "50",
+      "platform": "instagram",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/k1",
+    "query": {
+      "access_token": "tok",
+      "fields": "messages{id,created_time,from,to,message}",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/k1",
+    "query": {
+      "access_token": "tok",
+      "fields": "messages{id,created_time,from,to,message}",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/me",
+    "query": {
+      "access_token": "tok",
+      "fields": "id,user_id,username,name,profile_picture_url,followers_count",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1",
+    "query": {
+      "access_token": "tok",
+      "fields": "id,user_id,username,name,profile_picture_url,followers_count",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.facebook.com",
+    "method": "GET",
+    "path": "/v99.0/me/assigned_instagram_accounts",
+    "query": {
+      "access_token": "tok",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.facebook.com",
+    "method": "GET",
+    "path": "/v99.0/me/assigned_instagram_accounts",
+    "query": {
+      "access_token": "tok",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/me/media",
+    "query": {
+      "access_token": "tok",
+      "fields": "id,caption,media_type,media_product_type,media_url,thumbnail_url,timestamp,permalink,like_count,comments_count",
+      "limit": "25",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/ig1/media",
+    "query": {
+      "access_token": "tok",
+      "fields": "id,caption,media_type,media_product_type,media_url,thumbnail_url,timestamp,permalink,like_count,comments_count",
+      "limit": "7",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/m1/insights",
+    "query": {
+      "access_token": "tok",
+      "metric": "views,reach,saved",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/access_token",
+    "query": {
+      "access_token": "short",
+      "client_secret": "app-secret",
+      "grant_type": "ig_exchange_token",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/access_token",
+    "query": {
+      "access_token": "short",
+      "client_secret": "app-secret",
+      "grant_type": "ig_exchange_token",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/refresh_access_token",
+    "query": {
+      "access_token": "long",
+      "grant_type": "ig_refresh_token",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.instagram.com",
+    "method": "GET",
+    "path": "/v99.0/refresh_access_token",
+    "query": {
+      "access_token": "long",
+      "grant_type": "ig_refresh_token",
+    },
+  },
+  {
+    "body": undefined,
+    "headers": {},
+    "host": "graph.facebook.com",
+    "method": "GET",
+    "path": "/v99.0/debug_token",
+    "query": {
+      "access_token": "app|token",
+      "input_token": "input",
+    },
+  },
+]
+`;

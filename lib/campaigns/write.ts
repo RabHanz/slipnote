@@ -67,6 +67,9 @@ const STORED_AS_ON_CREATE: Tidiers<CreateAutomationInput> = {
   conditionElseMessage: blankToNull,
   // Fields with no schema default get their stored default here.
   rewindPending: (on) => on ?? false,
+  sendHoursStart: (hour) => hour ?? null,
+  sendHoursEnd: (hour) => hour ?? null,
+  sendHoursTz: (tz) => tz ?? null,
   liveCommentsEnabled: (on) => on ?? false,
   adTriggerEnabled: (on) => on ?? false,
   smartPublicReplyEnabled: (on) => on ?? false,

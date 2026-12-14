@@ -131,7 +131,21 @@ const behaviourFields = {
 };
 
 /** Later triggers and steps. These carry no create defaults; lib/campaigns/write.ts fills them in. */
+/** An IANA time zone name the runtime knows ("Europe/London"). */
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const extendedFields = {
+  /** Follow-ups only between these hours, in sendHoursTz. */
+  sendHoursStart: z.number().int().min(0).max(23).nullable().optional(),
+  sendHoursEnd: z.number().int().min(1).max(24).nullable().optional(),
+  sendHoursTz: z.string().refine(isTimeZone, "Not a time zone, use a name like Europe/London").nullable().optional(),
   /** Also answer the matching comments already on the post (up to Meta's 7 days). */
   rewindPending: z.boolean().optional(),
   liveCommentsEnabled: z.boolean().optional(),

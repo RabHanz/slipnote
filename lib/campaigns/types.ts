@@ -33,6 +33,9 @@ export interface SavedCampaign {
   followUpEnabled: boolean;
   followUpMessage: string | null;
   followUpDelayMinutes: number | null;
+  sendHoursStart?: number | null;
+  sendHoursEnd?: number | null;
+  sendHoursTz?: string | null;
   publicReplyEnabled: boolean;
   rewindPending?: boolean;
   /** Legacy single reply, still read when the list below is empty. */

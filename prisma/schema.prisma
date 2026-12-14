@@ -465,6 +465,11 @@ model Automation {
   /// sequence stops when the person writes back.
   followUpSteps        Json     @default("[]")
   followUpStopOnReply  Boolean  @default(true)
+  /// Follow-ups go out only between these hours (start 0-23, end 1-24) in
+  /// sendHoursTz, an IANA zone. Null start or end: any time.
+  sendHoursStart       Int?
+  sendHoursEnd         Int?
+  sendHoursTz          String?
   /// Quick-reply buttons right after the link: a question and up to 13
   /// { title, reply } buttons; a tap gets that reply.
   quickReplyQuestion   String?

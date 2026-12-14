@@ -2,6 +2,7 @@ import type { Job } from "bullmq";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/meta/client";
 import { getLastInbound, isAutomationPaused } from "@/lib/contacts";
+import { msUntilAllowed, sendHoursOf } from "@/lib/messaging/send-hours";
 import { windowFromLastInbound } from "@/lib/messaging/window";
 import { renderMessageWithoutLink } from "@/lib/tracking/message";
 import { FOLLOWUP_JOB_NAME, getDMQueue, type ProcessFollowUpJob } from "../client";
@@ -83,6 +84,7 @@ export async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<voi
     console.log(`${LOG} Follow-up skipped: the 24-hour window has closed`);
     return;
   }
+  if (await waitForSendHours(job, campaign, lastInbound)) return;
 
   const accessToken = readToken(campaign.instagramAccount.accessToken);
   if (accessToken === null) return;
@@ -105,4 +107,31 @@ export async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<voi
     { ...job.data, step: step + 1, sentAfter: new Date().toISOString() },
     { delay: minutes(next.delayMinutes), jobId: `followup_${campaign.id}_${userId}_${step + 1}` }
   );
+}
+
+/**
+ * Outside the campaign's send hours the follow-up waits for them: it is queued
+ * again for when they open, or dropped when they open only after the 24-hour
+ * window has closed. True when the job must stop here.
+ */
+async function waitForSendHours(
+  job: Job<ProcessFollowUpJob>,
+  campaign: Parameters<typeof sendHoursOf>[0] & { id: string },
+  lastInbound: Date | null
+): Promise<boolean> {
+  const hours = sendHoursOf(campaign);
+  const now = Date.now();
+  const waitMs = hours ? msUntilAllowed(hours, now) : 0;
+  if (waitMs === 0) return false;
+  if (lastInbound && !windowFromLastInbound(lastInbound, now + waitMs).open) {
+    console.log(`${LOG} Follow-up skipped: the send hours open after the 24-hour window closes`);
+    return true;
+  }
+  const { userId, step = 0 } = job.data;
+  await getDMQueue().add(FOLLOWUP_JOB_NAME, job.data, {
+    delay: waitMs,
+    // Unique per wait: BullMQ keeps finished jobs, and a repeated id would swallow the next wait.
+    jobId: `followup_${campaign.id}_${userId}_${step}_hours_${now}`,
+  });
+  return true;
 }

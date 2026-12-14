@@ -392,6 +392,14 @@ describe("POST (create)", () => {
     expect(Object.keys(body.details.fieldErrors).sort()).toEqual(["dmMessage", "name"]);
   });
 
+  it("refuses send hours out of range or in a zone that does not exist", async () => {
+    const res = await POST(owner, { ...base, sendHoursStart: 24, sendHoursEnd: 0, sendHoursTz: "Mars/Olympus" });
+    expect(res.status).toBe(400);
+    const { fieldErrors } = (res.body as { details: { fieldErrors: Record<string, string[]> } }).details;
+    expect(Object.keys(fieldErrors).sort()).toEqual(["sendHoursEnd", "sendHoursStart", "sendHoursTz"]);
+    expect(fieldErrors.sendHoursTz).toEqual(["Not a time zone, use a name like Europe/London"]);
+  });
+
   it("404s a missing workspace and 400s a workspace without Instagram", async () => {
     stub({ workspace: null });
     expect((await POST(owner, base)).status).toBe(404);
@@ -469,6 +477,10 @@ describe("POST (create)", () => {
       smartApprovalFirstN: 3,
       dmAttachments: [{ type: "video", url: "https://x.com/v.mp4" }],
       attachmentButtonLabel: "  View  ",
+      rewindPending: true,
+      sendHoursStart: 9,
+      sendHoursEnd: 21,
+      sendHoursTz: "Europe/London",
       liveCommentsEnabled: true,
       refKey: "promo_1",
       adTriggerEnabled: true,

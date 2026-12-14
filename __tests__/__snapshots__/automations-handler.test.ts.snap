@@ -53,6 +53,9 @@ exports[`POST (create) > maps a minimal campaign 1`] = `
   "reportShareSlug": "rep1",
   "requireFollow": false,
   "rewindPending": false,
+  "sendHoursEnd": null,
+  "sendHoursStart": null,
+  "sendHoursTz": null,
   "smartApprovalFirstN": 10,
   "smartPublicReplyEnabled": false,
   "smartRepliesEnabled": false,
@@ -172,7 +175,10 @@ exports[`POST (create) > maps every field when everything is switched on 1`] = `
   ],
   "reportShareSlug": "rep1",
   "requireFollow": true,
-  "rewindPending": false,
+  "rewindPending": true,
+  "sendHoursEnd": 21,
+  "sendHoursStart": 9,
+  "sendHoursTz": "Europe/London",
   "smartApprovalFirstN": 3,
   "smartPublicReplyEnabled": true,
   "smartRepliesEnabled": true,
@@ -869,6 +875,40 @@ exports[`tool contract > publishes the same input JSON schemas to /api/v1 and /m
               "type": "string",
             },
           ],
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursEnd": {
+      "anyOf": [
+        {
+          "maximum": 24,
+          "minimum": 1,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursStart": {
+      "anyOf": [
+        {
+          "maximum": 23,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursTz": {
+      "anyOf": [
+        {
+          "type": "string",
         },
         {
           "type": "null",
@@ -1620,6 +1660,40 @@ exports[`tool contract > publishes the same input JSON schemas to /api/v1 and /m
               "type": "string",
             },
           ],
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursEnd": {
+      "anyOf": [
+        {
+          "maximum": 24,
+          "minimum": 1,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursStart": {
+      "anyOf": [
+        {
+          "maximum": 23,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sendHoursTz": {
+      "anyOf": [
+        {
+          "type": "string",
         },
         {
           "type": "null",

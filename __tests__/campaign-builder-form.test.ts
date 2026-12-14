@@ -3,6 +3,8 @@ import {
   EMPTY_FORM,
   buildCampaignPayload,
   clampFollowUpDelay,
+  clampHour,
+  defaultSendHours,
   formFromCampaign,
   formFromImportRow,
   parseKeywords,
@@ -49,6 +51,9 @@ const saved = (patch: Partial<SavedCampaign> = {}): SavedCampaign => ({
   followUpEnabled: true,
   followUpMessage: "thanks",
   followUpDelayMinutes: 30,
+  sendHoursStart: 20,
+  sendHoursEnd: 2,
+  sendHoursTz: null,
   publicReplyEnabled: true,
   rewindPending: true,
   publicReplyMessage: null,
@@ -174,6 +179,9 @@ describe("buildCampaignPayload", () => {
       "followUpEnabled",
       "followUpMessage",
       "followUpDelayMinutes",
+      "sendHoursStart",
+      "sendHoursEnd",
+      "sendHoursTz",
       "isActive",
       "utmCampaign",
       "quickReplies",
@@ -205,6 +213,9 @@ describe("buildCampaignPayload", () => {
       followUpEnabled: false,
       followUpMessage: "",
       followUpDelayMinutes: 0,
+      sendHoursStart: null,
+      sendHoursEnd: null,
+      sendHoursTz: null,
       isActive: true,
       utmCampaign: "spring",
       quickReplies: [],
@@ -328,6 +339,7 @@ describe("formFromCampaign", () => {
       followUpEnabled: true,
       followUpMessage: "thanks",
       followUpDelayMinutes: 30,
+      sendHours: { start: 20, end: 2, tz: "UTC" },
     });
   });
 
@@ -354,6 +366,9 @@ describe("formFromCampaign", () => {
       dmTriggerEnabled: undefined,
       requireFollow: undefined,
       followUpEnabled: undefined,
+      sendHoursStart: undefined,
+      sendHoursEnd: undefined,
+      sendHoursTz: undefined,
     } as unknown as SavedCampaign;
     expect(formFromCampaign(sparse, EMPTY_FORM)).toMatchObject({
       dmTriggerEnabled: false,
@@ -372,6 +387,7 @@ describe("formFromCampaign", () => {
       followUpEnabled: false,
       followUpMessage: "",
       followUpDelayMinutes: 0,
+      sendHours: null,
     });
   });
 
@@ -563,5 +579,24 @@ describe("builderPreviewContent", () => {
   it("phrases the follow-up timing", () => {
     expect(followUpTimingHint(0)).toBe("Sent right after they tap through.");
     expect(followUpTimingHint(12)).toBe("Sent 12 min after they tap through.");
+  });
+});
+
+describe("send hours in the builder", () => {
+  it("starts at 9 to 21 in the browser's zone, UTC when it has none", () => {
+    expect(defaultSendHours("Asia/Karachi")).toEqual({ start: 9, end: 21, tz: "Asia/Karachi" });
+    expect(defaultSendHours("")).toEqual({ start: 9, end: 21, tz: "UTC" });
+  });
+
+  it("keeps a typed hour whole and in range", () => {
+    expect(clampHour("7.9", 0, 23)).toBe(7);
+    expect(clampHour("30", 0, 23)).toBe(23);
+    expect(clampHour("-3", 1, 24)).toBe(1);
+    expect(clampHour("", 1, 24)).toBe(1);
+  });
+
+  it("sends the chosen hours and zone", () => {
+    const p = buildCampaignPayload(form({ sendHours: { start: 8, end: 22, tz: "Europe/London" } }), { username: "b", isActive: true, extras });
+    expect([p.sendHoursStart, p.sendHoursEnd, p.sendHoursTz]).toEqual([8, 22, "Europe/London"]);
   });
 });

@@ -11,6 +11,7 @@
 
 import type { CampaignExtras } from "@/components/campaign-extras";
 import type { ImportRow } from "@/lib/import-queue";
+import { sendHoursOf, type SendHours } from "@/lib/messaging/send-hours";
 import {
   DEFAULT_FOLLOW_BUTTON_LABEL,
   DEFAULT_LINK_LABEL,
@@ -71,6 +72,8 @@ export interface CampaignForm {
   followUpEnabled: boolean;
   followUpMessage: string;
   followUpDelayMinutes: number;
+  /** Follow-ups only between these hours; null = any time. */
+  sendHours: SendHours | null;
 }
 
 export const EMPTY_FORM: CampaignForm = {
@@ -104,6 +107,7 @@ export const EMPTY_FORM: CampaignForm = {
   followUpEnabled: false,
   followUpMessage: "",
   followUpDelayMinutes: 0,
+  sendHours: null,
 };
 
 /** Keywords typed as "a, b ,,c" become ["a", "b", "c"]. */
@@ -120,6 +124,16 @@ export function withLinkToken(dmMessage: string): string {
 }
 
 /** The follow-up delay input's raw text as whole minutes within 0..24h. */
+/** Send hours when the owner first switches them on: 9 to 21 in the browser's own zone. */
+export function defaultSendHours(browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone): SendHours {
+  return { start: 9, end: 21, tz: browserZone || "UTC" };
+}
+
+/** A typed hour, whole and inside min..max; anything unreadable becomes min. */
+export function clampHour(raw: string, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.floor(Number(raw) || min)));
+}
+
 export function clampFollowUpDelay(raw: string): number {
   const minutes = Math.floor(Number(raw) || 0);
   return Math.max(0, Math.min(MAX_FOLLOW_UP_DELAY_MINUTES, minutes));
@@ -164,6 +178,11 @@ export function formFromCampaign(c: SavedCampaign, current: CampaignForm): Campa
     followUpEnabled: c.followUpEnabled ?? false,
     followUpMessage: c.followUpMessage ?? "",
     followUpDelayMinutes: c.followUpDelayMinutes ?? 0,
+    sendHours: sendHoursOf({
+      sendHoursStart: c.sendHoursStart ?? null,
+      sendHoursEnd: c.sendHoursEnd ?? null,
+      sendHoursTz: c.sendHoursTz ?? null,
+    }),
   };
 }
 
@@ -270,6 +289,9 @@ export function buildCampaignPayload(form: CampaignForm, { username, isActive, e
     followUpEnabled: form.followUpEnabled,
     followUpMessage: form.followUpEnabled ? form.followUpMessage.trim() : "",
     followUpDelayMinutes: form.followUpEnabled ? form.followUpDelayMinutes : 0,
+    sendHoursStart: form.sendHours?.start ?? null,
+    sendHoursEnd: form.sendHours?.end ?? null,
+    sendHoursTz: form.sendHours?.tz ?? null,
     isActive,
     ...extras,
   };

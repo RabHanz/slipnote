@@ -1,15 +1,19 @@
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { instagramPostUrl } from "@/lib/share";
 
+/** The share sheet fields, in the order a post link is looked for. */
+const SHARED_FIELDS = ["url", "text", "title"] as const;
+
 /**
- * The share sheet target (the PWA manifest's share_target, and the Android
- * app's "Share to Slipnote"): a shared Instagram post opens a new keyword with
- * that post picked. Anything else opens a blank new keyword.
+ * Where the share sheet lands (the PWA manifest's share_target, and the Android
+ * app's "Share to Slipnote"). A shared Instagram post opens a new keyword with
+ * that post already picked; anything else opens a blank new keyword. 303 so the
+ * browser follows with a GET whatever method the share arrived with.
  */
-export function GET(request: NextRequest) {
-  const p = request.nextUrl.searchParams;
-  const post = instagramPostUrl(p.get("url"), p.get("text"), p.get("title"));
-  const to = new URL("/campaigns/new", request.url);
-  if (post) to.searchParams.set("post", post);
-  return NextResponse.redirect(to, 303);
+export function GET(request: NextRequest): Response {
+  const shared = request.nextUrl.searchParams;
+  const post = instagramPostUrl(...SHARED_FIELDS.map((field) => shared.get(field)));
+  const newKeyword = new URL("/campaigns/new", request.url);
+  if (post) newKeyword.searchParams.set("post", post);
+  return Response.redirect(newKeyword, 303);
 }

@@ -1,0 +1,235 @@
+import { accountNode, collectPages, graphRequest, graphUrl, PermissionError } from "./graph";
+
+/** Reading an account's posts, comments, DM threads and insights. */
+
+export interface InstagramMedia {
+  id: string;
+  caption?: string;
+  media_type: string;
+  media_product_type?: string;
+  media_url?: string;
+  thumbnail_url?: string;
+  timestamp: string;
+  permalink?: string;
+  like_count?: number;
+  comments_count?: number;
+}
+
+export interface InstagramComment {
+  id: string;
+  text: string;
+  from?: { id: string; username?: string };
+  timestamp: string;
+  /** Asked for by the recent-comments read, to tell whether the owner already replied. */
+  replies?: { data?: { id: string; from?: { id: string; username?: string } }[] };
+}
+
+export interface InstagramMediaInsights {
+  views?: number;
+  reach?: number;
+  likes?: number;
+  comments?: number;
+  saved?: number;
+  shares?: number;
+  total_interactions?: number;
+}
+
+export interface InstagramParticipant {
+  id: string;
+  username?: string;
+}
+
+export interface InstagramMessage {
+  id: string;
+  created_time?: string;
+  message?: string;
+  from?: InstagramParticipant;
+  to?: { data: InstagramParticipant[] };
+}
+
+export interface InstagramConversation {
+  id: string;
+  updated_time?: string;
+  participants?: { data: InstagramParticipant[] };
+  messages?: { data: InstagramMessage[] };
+}
+
+/** One day of net follower change, as account insights report it. */
+export interface FollowerCountPoint {
+  /** ISO date (YYYY-MM-DD) the change is attributed to. */
+  date: string;
+  /** Net followers gained that day; negative when more left than came. */
+  delta: number;
+}
+
+const MEDIA_FIELDS =
+  "id,caption,media_type,media_product_type,media_url,thumbnail_url,timestamp,permalink,like_count,comments_count";
+/** Instagram's largest media page. */
+const MEDIA_PAGE_MAX = 100;
+/** Instagram keeps about 30 days of account insights and refuses wider windows. */
+const FOLLOWER_INSIGHT_MAX_DAYS = 30;
+const DAY_SECONDS = 86_400;
+
+// --- Posts ---------------------------------------------------------------
+
+/** The newest `limit` posts. */
+export async function getUserMedia(accessToken: string, limit = 25, igUserId?: string): Promise<InstagramMedia[]> {
+  const url = graphUrl(`${accountNode(igUserId)}/media`, {
+    fields: MEDIA_FIELDS,
+    limit: String(limit),
+    access_token: accessToken,
+  });
+  return (await graphRequest<{ data: InstagramMedia[] }>(url)).data;
+}
+
+/**
+ * Posts, newest first, page after page up to `max`. A large `max` gives an
+ * "all time" view; the ceiling keeps an account with thousands of posts (and
+ * the per-post insight calls that follow) bounded.
+ */
+export async function getAllUserMedia(accessToken: string, max = 500, igUserId?: string): Promise<InstagramMedia[]> {
+  const first = graphUrl(`${accountNode(igUserId)}/media`, {
+    fields: MEDIA_FIELDS,
+    limit: String(Math.min(MEDIA_PAGE_MAX, max)),
+    access_token: accessToken,
+  });
+  return (await collectPages<InstagramMedia>(first, max)).slice(0, max);
+}
+
+/** A post's caption and permalink: replies talk about the post, exclusions match its shortcode. */
+export async function getMediaInfo(
+  accessToken: string,
+  mediaId: string
+): Promise<{ caption: string; permalink: string; timestamp: string }> {
+  const media = await graphRequest<{ caption?: string; permalink?: string; timestamp?: string }>(
+    graphUrl(mediaId, { fields: "caption,permalink,timestamp" }),
+    { bearer: accessToken }
+  );
+  return { caption: media.caption ?? "", permalink: media.permalink ?? "", timestamp: media.timestamp ?? "" };
+}
+
+/**
+ * Per-post insight metrics. Needs `instagram_business_manage_insights`, so an
+ * account connected before that scope throws a PermissionError. Which metrics
+ * are valid depends on the post type (`views` is refused for some images), so
+ * pass only those that apply. A metric Meta lists without a value reads as 0.
+ */
+export async function getMediaInsights(
+  accessToken: string,
+  mediaId: string,
+  metrics: string[]
+): Promise<InstagramMediaInsights> {
+  const url = graphUrl(`${mediaId}/insights`, { metric: metrics.join(","), access_token: accessToken });
+  const { data } = await graphRequest<{ data: Array<{ name: string; values?: Array<{ value: number }> }> }>(url);
+  const insights: InstagramMediaInsights = {};
+  for (const metric of data) {
+    insights[metric.name as keyof InstagramMediaInsights] = metric.values?.[0]?.value ?? 0;
+  }
+  return insights;
+}
+
+// --- Comments ------------------------------------------------------------
+
+export async function getMediaComments(accessToken: string, mediaId: string): Promise<InstagramComment[]> {
+  const url = graphUrl(`${mediaId}/comments`, { fields: "id,text,from,timestamp", access_token: accessToken });
+  return (await graphRequest<{ data: InstagramComment[] }>(url)).data;
+}
+
+/**
+ * A post's comments from `sinceMs` on, newest first, each with its replies so
+ * the caller can see whether the owner already answered. Paging stops at the
+ * first page that reaches past the window (or at `max`), so a viral post's
+ * whole history is never pulled: only what is recent enough to act on. This
+ * is what the polling sweep reads. Comments without a timestamp are kept.
+ *
+ * Comments caught by Instagram's Hidden Words or spam filter may never come
+ * back from the API; turning that filter off on the account widens results.
+ */
+export async function getRecentMediaComments(
+  accessToken: string,
+  mediaId: string,
+  sinceMs: number,
+  max = 800
+): Promise<InstagramComment[]> {
+  const first = graphUrl(`${mediaId}/comments`, {
+    fields: "id,text,timestamp,from,replies{from}",
+    order: "reverse_chronological",
+    limit: "50",
+    access_token: accessToken,
+  });
+  // Newest first: once a page ends before the window, older pages hold nothing we want.
+  const comments = await collectPages<InstagramComment>(first, max, (page) => {
+    const oldest = page.at(-1);
+    return Boolean(oldest?.timestamp) && Date.parse(oldest!.timestamp) < sinceMs;
+  });
+  return comments.filter((comment) => !comment.timestamp || Date.parse(comment.timestamp) >= sinceMs).slice(0, max);
+}
+
+// --- Direct messages -----------------------------------------------------
+
+/**
+ * The account's DM threads, newest first, each with its participants and a
+ * one-message preview. `igUserId` is the professional account id (the one
+ * messages are sent from and webhooks arrive for).
+ */
+export async function getConversations(accessToken: string, igUserId: string): Promise<InstagramConversation[]> {
+  const url = graphUrl(`${igUserId}/conversations`, {
+    platform: "instagram",
+    fields: "participants,updated_time,messages.limit(1){message,from,created_time}",
+    limit: "50",
+    access_token: accessToken,
+  });
+  return (await graphRequest<{ data?: InstagramConversation[] }>(url)).data ?? [];
+}
+
+/** A thread's messages with their text. Meta gives full details for the 20 newest only, newest first. */
+export async function getConversationMessages(accessToken: string, conversationId: string): Promise<InstagramMessage[]> {
+  const url = graphUrl(conversationId, { fields: "messages{id,created_time,from,to,message}", access_token: accessToken });
+  const thread = await graphRequest<{ messages?: { data: InstagramMessage[] } }>(url);
+  return thread.messages?.data ?? [];
+}
+
+// --- Followers -----------------------------------------------------------
+
+/**
+ * The account's daily net follower change over the last `days` (1 to 30).
+ * Needs `instagram_business_manage_insights`. Instagram leaves this metric out
+ * for accounts under 100 followers and for some account types, so `null`
+ * means "no series", not a failure (see lib/reports/follower-history.ts).
+ * A missing permission is the one failure that is thrown, so it can be shown.
+ *
+ * These are deltas: absolute counts come from anchoring on a known
+ * `followers_count` and walking back.
+ */
+export async function getFollowerCountSeries(
+  accessToken: string,
+  instagramAccountId: string,
+  days: number = FOLLOWER_INSIGHT_MAX_DAYS
+): Promise<FollowerCountPoint[] | null> {
+  const span = Math.min(Math.max(days, 1), FOLLOWER_INSIGHT_MAX_DAYS);
+  const until = Math.floor(Date.now() / 1000);
+  const since = until - (span - 1) * DAY_SECONDS;
+  const url = graphUrl(`${instagramAccountId}/insights`, {
+    metric: "follower_count",
+    period: "day",
+    since: String(since),
+    until: String(until),
+    access_token: accessToken,
+  });
+
+  try {
+    const { data } = await graphRequest<{
+      data: Array<{ name: string; values?: Array<{ value: number; end_time?: string }> }>;
+    }>(url);
+    const values = data.find((metric) => metric.name === "follower_count")?.values;
+    if (!values?.length) return null;
+    return values.map((day) => ({
+      date: (day.end_time ?? new Date().toISOString()).slice(0, 10),
+      delta: day.value ?? 0,
+    }));
+  } catch (error) {
+    if (error instanceof PermissionError) throw error;
+    console.warn("[Instagram] follower_count insights unavailable:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}

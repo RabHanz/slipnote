@@ -201,22 +201,23 @@ function TopKeywords({ keywords }: { keywords: TodayStats["topKeywords"] }) {
   );
 }
 
+/** The week in one sentence, in the display serif. */
 function Lede({ stats }: { stats: TodayStats }) {
   const { matched, sent, clicks, leads } = stats.week;
+  const sentence = "mt-3 font-display text-4xl leading-[1.05] sm:text-6xl";
   if (matched === 0) {
+    const listening =
+      stats.activeAutomations > 0
+        ? `${plural(stats.activeAutomations, "keyword is", "keywords are")} listening.`
+        : "Add a keyword to a post to start.";
     return (
-      <p className="mt-3 font-display text-4xl leading-[1.05] sm:text-6xl">
-        No one has commented a keyword this week.{" "}
-        <span className="text-muted">
-          {stats.activeAutomations > 0
-            ? `${plural(stats.activeAutomations, "keyword is", "keywords are")} listening.`
-            : "Add a keyword to a post to start."}
-        </span>
+      <p className={sentence}>
+        No one has commented a keyword this week. <span className="text-muted">{listening}</span>
       </p>
     );
   }
   return (
-    <p className="mt-3 font-display text-4xl leading-[1.05] sm:text-6xl">
+    <p className={sentence}>
       {plural(matched, "comment", "comments")} hit a keyword.{" "}
       <span className="text-accent">{plural(sent, "note", "notes")} went out.</span>{" "}
       {plural(clicks, "link was opened", "links were opened")}
@@ -225,57 +226,40 @@ function Lede({ stats }: { stats: TodayStats }) {
   );
 }
 
+/** Bar height in px for the busiest day. */
+const CHART_HEIGHT = 140;
+
+const dayName = (iso: string, format: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString(undefined, format);
+
+/** Notes sent per day, failures stacked on top in the accent; today's bar is lighter. Every other day is labelled. */
 function Chart({ days }: { days: Day[] }) {
   const peak = Math.max(1, ...days.map((d) => d.sent + d.failed));
-  const total = days.reduce((n, d) => n + d.sent, 0);
-  const label = (iso: string, opts: Intl.DateTimeFormatOptions) =>
-    new Date(iso).toLocaleDateString(undefined, opts);
+  const sentTotal = days.reduce((sum, d) => sum + d.sent, 0);
+  const isToday = (i: number) => i === days.length - 1;
+  const px = (count: number) => (count / peak) * CHART_HEIGHT;
 
   return (
     <figure className="mt-10 max-lg:mt-0">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="label-mono !text-foreground">
-          Notes sent, last 14 days
-        </span>
+        <span className="label-mono !text-foreground">Notes sent, last 14 days</span>
         <span className="label-mono">
-          {total} sent · <span className="text-accent">■</span> failed
+          {sentTotal} sent · <span className="text-accent">■</span> failed
         </span>
       </figcaption>
       <div className="relative mt-4 border-b-2 border-foreground">
         <span className="label-mono absolute -top-1 left-0">{peak}</span>
-        <div
-          className="absolute inset-x-0 top-2 border-t border-dashed border-border"
-          aria-hidden="true"
-        />
+        <div className="absolute inset-x-0 top-2 border-t border-dashed border-border" aria-hidden="true" />
         <ol className="flex h-44 items-end gap-1 pl-8 sm:gap-2">
           {days.map((d, i) => {
-            const today = i === days.length - 1;
-            const name = label(d.date, {
-              weekday: "long",
-              day: "numeric",
-              month: "short",
-            });
+            const summary = `${dayName(d.date, { weekday: "long", day: "numeric", month: "short" })}: ${d.sent} sent, ${d.failed} failed`;
             return (
-              <li
-                key={d.date}
-                className="flex h-full min-w-0 flex-1 flex-col justify-end"
-                aria-label={`${name}: ${d.sent} sent, ${d.failed} failed`}
-                title={`${name}: ${d.sent} sent, ${d.failed} failed`}
-              >
-                <span className="mb-1 text-center font-mono text-[10px] text-muted">
-                  {d.sent || ""}
-                </span>
-                {d.failed > 0 && (
-                  <span
-                    className="bg-accent"
-                    style={{ height: `${(d.failed / peak) * 140}px` }}
-                  />
-                )}
+              <li key={d.date} className="flex h-full min-w-0 flex-1 flex-col justify-end" aria-label={summary} title={summary}>
+                <span className="mb-1 text-center font-mono text-[10px] text-muted">{d.sent || ""}</span>
+                {d.failed > 0 && <span className="bg-accent" style={{ height: `${px(d.failed)}px` }} />}
+                {/* A day with any sends keeps a 2px sliver so it never reads as zero. */}
                 <span
-                  className={today ? "bg-foreground/60" : "bg-foreground"}
-                  style={{
-                    height: `${Math.max((d.sent / peak) * 140, d.sent ? 2 : 0)}px`,
-                  }}
+                  className={isToday(i) ? "bg-foreground/60" : "bg-foreground"}
+                  style={{ height: `${Math.max(px(d.sent), d.sent ? 2 : 0)}px` }}
                 />
               </li>
             );
@@ -284,19 +268,11 @@ function Chart({ days }: { days: Day[] }) {
       </div>
       <ol className="mt-1.5 flex gap-1 pl-8 sm:gap-2" aria-hidden="true">
         {days.map((d, i) => (
-          <li
-            key={d.date}
-            className="min-w-0 flex-1 text-center font-mono text-[10px] text-muted"
-          >
-            {i === days.length - 1
-              ? "today"
-              : i % 2 === 1
-                ? ""
-                : label(d.date, { day: "numeric" })}
+          <li key={d.date} className="min-w-0 flex-1 text-center font-mono text-[10px] text-muted">
+            {isToday(i) ? "today" : i % 2 === 1 ? "" : dayName(d.date, { day: "numeric" })}
           </li>
         ))}
       </ol>
     </figure>
   );
 }
-

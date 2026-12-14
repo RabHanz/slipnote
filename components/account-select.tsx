@@ -7,39 +7,36 @@ export interface AccountOption {
   name?: string | null;
 }
 
-interface AccountSelectProps {
-  accounts: AccountOption[];
-  value: string;
-  onChange: (value: string) => void;
-  includeAll?: boolean;
-  label?: string;
-}
-
+/** Picks one connected Instagram account, or "all" when `includeAll` is on. */
 export default function AccountSelect({
   accounts,
   value,
   onChange,
   includeAll = true,
   label = "Instagram account",
-}: AccountSelectProps) {
+}: {
+  accounts: AccountOption[];
+  /** An account id, or "all". */
+  value: string;
+  onChange: (value: string) => void;
+  includeAll?: boolean;
+  label?: string;
+}) {
   return (
     <label className="flex flex-col gap-2 text-sm">
-      <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-        {label}
-      </span>
+      <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{label}</span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="min-w-52 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40"
       >
         {includeAll && <option value="all">All accounts</option>}
-        {accounts.map((account) => (
-          <option key={account.id} value={account.id}>
-            @{account.username}
+        {accounts.map(({ id, username }) => (
+          <option key={id} value={id}>
+            @{username}
           </option>
         ))}
       </select>
     </label>
   );
 }
-

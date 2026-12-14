@@ -21,7 +21,7 @@ vi.mock("@/components/account-select", () => ({ default: stub("account-select") 
 import { createElement } from "react";
 import { mount } from "./support/hooks";
 import ImportPage from "../app/(dashboard)/campaigns/import/page";
-import { IMPORT_ACCOUNT_KEY, IMPORT_QUEUE_KEY } from "../lib/import-queue";
+import { IMPORT_ACCOUNT_KEY, IMPORT_QUEUE_KEY, importRowsFromCsv } from "../lib/import-queue";
 
 vi.stubGlobal("window", {
   localStorage: {
@@ -158,4 +158,27 @@ describe("import campaigns page", () => {
     await p.click(p.byText("button", "Cancel"));
     expect(m.pushes).toEqual(["/campaigns"]);
   });
+
+  it("labels the CSV box, and the account heading is no longer a label for nothing", async () => {
+    const p = await open();
+    expect(p.byText("label", "CSV").props.htmlFor).toBe(textarea(p).props.id);
+    expect(p.byText("p", "Instagram account")).toBeTruthy();
+  });
+
+  it("drops an account left by an abandoned import when none is chosen now", async () => {
+    m.stats = { success: true, data: { instagramAccounts: [] } };
+    m.store.set(IMPORT_ACCOUNT_KEY, "old");
+    await importCsv("keywords,dm_message\nx,y");
+    expect(m.store.has(IMPORT_ACCOUNT_KEY)).toBe(false);
+    expect(m.pushes).toEqual(["/campaigns/new"]);
+  });
 });
+
+describe("importRowsFromCsv", () => {
+  it("keeps an empty dm_message cell rather than reading message", () => {
+    expect(importRowsFromCsv("keywords,dm_message,message\nx,,second")).toEqual({
+      error: "Row 1 is missing keywords or a message.",
+    });
+  });
+});
+

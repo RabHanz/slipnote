@@ -1,84 +1,67 @@
 "use client";
 
 /**
- * Import Campaigns Page
- *
- * Paste a CSV of everything except the post. Each row is queued and opened in
- * the campaign builder prefilled and editable, one at a time, so you review
- * each campaign and pick its reel before saving.
+ * Bulk import: paste a CSV of campaigns (everything but the post). The rows are
+ * staged for the campaign builder, which opens each one prefilled so the owner
+ * reviews it and picks its reel before saving.
  */
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
-import { parseCsv } from "@/lib/utils/csv";
-import { IMPORT_QUEUE_KEY, IMPORT_ACCOUNT_KEY } from "@/lib/import-queue";
+import { IMPORT_ACCOUNT_KEY, IMPORT_QUEUE_KEY, importRowsFromCsv, type ImportRow } from "@/lib/import-queue";
 
 const SAMPLE = `keywords,dm_message,public_reply,tracked_url,opening_dm,opening_dm_button
 "yc","here it is: {link}","sent. check dms","https://events.ycombinator.com/startup-school-2026","hey! click below for the referral","send link"
 "LINK,SHOP","grab it here: {link}","dmed u",,,`;
 
-export default function ImportCampaignsPage() {
-  const router = useRouter();
+const OPTIONAL_COLUMNS = ["name", "public_reply", "tracked_url", "opening_dm", "opening_dm_button"];
+
+function useInstagramAccounts() {
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
-  const [selectedAccountId, setSelectedAccountId] = useState("");
-  const [csv, setCsv] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState("");
 
   useEffect(() => {
     fetch("/api/dashboard/stats")
       .then((res) => res.json())
       .then((payload) => {
-        if (payload.success) {
-          const next = payload.data.instagramAccounts ?? [];
-          setAccounts(next);
-          setSelectedAccountId(next[0]?.id ?? "");
-        }
+        if (!payload.success) return;
+        const loaded: AccountOption[] = payload.data.instagramAccounts ?? [];
+        setAccounts(loaded);
+        setSelectedId(loaded[0]?.id ?? "");
       })
       .catch(() => setAccounts([]));
   }, []);
 
+  return { accounts, selectedId, setSelectedId };
+}
+
+/** False when the browser refuses storage (full, or blocked in private mode). */
+function stageImport(rows: ImportRow[], accountId: string): boolean {
+  try {
+    window.localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(rows));
+    // An abandoned earlier import may have left its account behind.
+    if (accountId) window.localStorage.setItem(IMPORT_ACCOUNT_KEY, accountId);
+    else window.localStorage.removeItem(IMPORT_ACCOUNT_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const Column = ({ name }: { name: string }) => <code className="text-accent">{name}</code>;
+
+export default function ImportCampaignsPage() {
+  const router = useRouter();
+  const { accounts, selectedId, setSelectedId } = useInstagramAccounts();
+  const [csv, setCsv] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
   function startImport() {
+    const parsed = importRowsFromCsv(csv);
+    if ("error" in parsed) return setError(parsed.error);
+    if (!stageImport(parsed.rows, selectedId)) return setError("Could not stage the import in this browser.");
     setError(null);
-    const parsed = parseCsv(csv);
-    if (parsed.length === 0) {
-      setError("Paste a CSV with a header row and at least one campaign.");
-      return;
-    }
-
-    const rows = [];
-    for (let i = 0; i < parsed.length; i++) {
-      const r = parsed[i];
-      const keywords = (r.keywords ?? "")
-        .split(/[,;]/)
-        .map((k) => k.trim())
-        .filter(Boolean)
-        .slice(0, 10);
-      const dmMessage = (r.dm_message ?? r.message ?? "").trim();
-      if (keywords.length === 0 || !dmMessage) {
-        setError(`Row ${i + 1} is missing keywords or a message.`);
-        return;
-      }
-      rows.push({
-        name: (r.name ?? "").trim(),
-        keywords,
-        dmMessage,
-        publicReply: (r.public_reply ?? "").trim(),
-        trackedUrl: (r.tracked_url ?? "").trim(),
-        openingDmMessage: (r.opening_dm ?? "").trim(),
-        openingDmButtonLabel: (r.opening_dm_button ?? "").trim(),
-      });
-    }
-
-    try {
-      window.localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(rows));
-      if (selectedAccountId) {
-        window.localStorage.setItem(IMPORT_ACCOUNT_KEY, selectedAccountId);
-      }
-    } catch {
-      setError("Could not stage the import in this browser.");
-      return;
-    }
     router.push("/campaigns/new");
   }
 
@@ -89,35 +72,30 @@ export default function ImportCampaignsPage() {
         <p className="text-sm text-muted mt-1">
           Paste a CSV with one row per campaign. Each row opens in the builder
           prefilled and editable, so you can review it and pick the reel before
-          saving. Required columns are{" "}
-          <code className="text-accent">keywords</code> and{" "}
-          <code className="text-accent">dm_message</code>. Optional:{" "}
-          <code className="text-accent">name</code>,{" "}
-          <code className="text-accent">public_reply</code>,{" "}
-          <code className="text-accent">tracked_url</code>,{" "}
-          <code className="text-accent">opening_dm</code>,{" "}
-          <code className="text-accent">opening_dm_button</code>. Keywords go in
-          one cell, separated by commas. Use{" "}
-          <code className="text-accent">{"{link}"}</code> in the message to
-          insert the tracked link.
+          saving. Required columns are <Column name="keywords" /> and{" "}
+          <Column name="dm_message" />. Optional:{" "}
+          {OPTIONAL_COLUMNS.map((name, i) => (
+            <Fragment key={name}>
+              {i > 0 && ", "}
+              <Column name={name} />
+            </Fragment>
+          ))}
+          . Keywords go in one cell, separated by commas. Use{" "}
+          <Column name="{link}" /> in the message to insert the tracked link.
         </p>
       </div>
 
       {error && (
-        <div className="p-4 rounded bg-error/10 border border-error/20 text-error text-sm">
-          {error}
-        </div>
+        <div className="p-4 rounded bg-error/10 border border-error/20 text-error text-sm">{error}</div>
       )}
 
       {accounts.length > 1 && (
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-foreground">
-            Instagram account
-          </label>
+          <p className="block text-sm font-medium text-foreground">Instagram account</p>
           <AccountSelect
             accounts={accounts}
-            value={selectedAccountId}
-            onChange={setSelectedAccountId}
+            value={selectedId}
+            onChange={setSelectedId}
             includeAll={false}
             label="Account"
           />
@@ -125,19 +103,18 @@ export default function ImportCampaignsPage() {
       )}
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium text-foreground">CSV</label>
+        <label htmlFor="import-csv" className="block text-sm font-medium text-foreground">
+          CSV
+        </label>
         <textarea
+          id="import-csv"
           value={csv}
           onChange={(e) => setCsv(e.target.value)}
           placeholder={SAMPLE}
           rows={10}
           className="w-full px-4 py-3 rounded bg-surface border border-border text-sm font-mono text-foreground placeholder:text-zinc-600 focus:border-accent/40 focus:outline-none resize-y"
         />
-        <button
-          type="button"
-          onClick={() => setCsv(SAMPLE)}
-          className="text-xs text-muted hover:text-foreground"
-        >
+        <button type="button" onClick={() => setCsv(SAMPLE)} className="text-xs text-muted hover:text-foreground">
           Fill with a sample
         </button>
       </div>

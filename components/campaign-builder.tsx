@@ -1,124 +1,88 @@
 "use client";
 
 /**
- * Campaign Builder
+ * Campaign builder: creates or edits one comment-to-DM campaign. The form is
+ * on the left and a live phone preview on the right (folded above the form
+ * on phones). The same screen walks through a CSV import one row at a time.
  *
- * Two-pane campaign editor: a control panel on the left and a live phone
- * preview on the right. Used for both creating and editing a campaign.
- *
- * Turn 1 wires the fully-functional pieces: trigger scope (specific / any /
- * next post), match mode (specific words / any word), the opening + reveal DM
- * text, public reply, and the tracked link. Button-driven delivery and the
- * follow / email / follow-up steps arrive in later turns.
+ * The form is one plain object (lib/campaigns/form.ts holds its defaults,
+ * prefill, validation and save payload); this file loads data, saves, and
+ * lays out the sections from ./campaign-builder/.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import AccountSelect, { type AccountOption } from "@/components/account-select";
-import PostPicker from "@/components/post-picker";
+import type { AccountOption } from "@/components/account-select";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
-import { Section, Toggle } from "@/components/form-bits";
 import CampaignExtrasPanel, {
   cleanExtras,
   DEFAULT_EXTRAS,
   extrasFromCampaign,
   type CampaignExtras,
 } from "@/components/campaign-extras";
-import AttachmentPicker from "@/components/attachment-picker";
-import { readCache, writeCache } from "@/lib/client-cache";
+import { builderPreviewContent } from "@/lib/campaigns/display";
 import {
-  IMPORT_QUEUE_KEY,
-  IMPORT_ACCOUNT_KEY,
-  type ImportRow,
-} from "@/lib/import-queue";
+  EMPTY_FORM,
+  buildCampaignPayload,
+  formFromCampaign,
+  formFromImportRow,
+  saveErrorMessage,
+  validateCampaignForm,
+  type CampaignForm,
+} from "@/lib/campaigns/form";
+import type { SavedCampaign } from "@/lib/campaigns/types";
+import { IMPORT_ACCOUNT_KEY, IMPORT_QUEUE_KEY, type ImportRow } from "@/lib/import-queue";
+import { DraftAssistant } from "./campaign-builder/draft-assistant";
+import type { UpdateForm } from "./campaign-builder/fields";
+import { CampaignHeader, ImportBanner } from "./campaign-builder/header";
+import { useAccountAvatar, useUsedPosts } from "./campaign-builder/hooks";
+import { DmSection, SendSection } from "./campaign-builder/message-sections";
+import { NameAndAccount, TriggerSection } from "./campaign-builder/trigger-section";
+import { WordsSection } from "./campaign-builder/words-section";
 
-type TriggerScope = "specific" | "any" | "next";
-type MatchMode = "specific" | "any";
-
-interface LoadedCampaign {
-  id: string;
-  name: string;
-  postId: string | null;
-  postUrl: string | null;
-  pendingNextReel: boolean;
-  matchAnyPost: boolean;
-  keywords: string[];
-  matchAnyWord: boolean;
-  dmTriggerEnabled: boolean;
-  dmMessage: string;
-  openingDmEnabled: boolean;
-  openingDmMessage: string | null;
-  openingDmButtonLabel: string | null;
-  linkButtonLabel: string | null;
-  requireFollow: boolean;
-  followPromptMessage: string | null;
-  followPromptButtonLabel: string | null;
-  followUpEnabled: boolean;
-  followUpMessage: string | null;
-  followUpDelayMinutes: number | null;
-  publicReplyEnabled: boolean;
-  publicReplyMessage: string | null;
-  publicReplyMessages: string[];
-  isActive: boolean;
-  instagramAccountId: string;
-  trackedLinks?: { destinationUrl: string; label?: string | null }[];
-  [extra: string]: unknown;
-}
+/** The list endpoint also returns the extra settings read by extrasFromCampaign. */
+type LoadedCampaign = SavedCampaign & Record<string, unknown>;
 
 interface CampaignBuilderProps {
   mode: "new" | "edit";
   campaignId?: string;
 }
 
-function Blank({
-  href,
-  empty = false,
-  children,
-}: {
-  href: string;
-  empty?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <a
-      href={href}
-      className={`border-b-2 border-accent px-1 italic hover:bg-accent/10 ${empty ? "text-muted" : "text-accent"}`}
-    >
-      {children}
-    </a>
-  );
+/** Shown in the preview until the accounts load. */
+const FALLBACK_USERNAME = "yourbrand";
+
+// The staged import lives in localStorage; storage can be full or blocked
+// (private mode), and losing the queue there is acceptable.
+function storeImportQueue(rows: ImportRow[]) {
+  try {
+    window.localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(rows));
+  } catch {
+    // see above
+  }
 }
 
-function Radio({
-  checked,
-  onSelect,
-  children,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={checked}
-      className={`flex w-full items-center gap-3 border-b border-dashed border-border-hover py-2.5 text-left text-base transition-colors ${
-        checked ? "font-medium" : "text-muted hover:text-foreground"
-      }`}
-    >
-      <span
-        className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${
-          checked ? "border-accent" : "border-border-hover"
-        }`}
-      >
-        {checked && <span className="h-2 w-2 rounded-full bg-accent" />}
-      </span>
-      <span className={`flex-1 ${checked ? "text-foreground" : ""}`}>{children}</span>
-    </button>
-  );
+function clearStoredImport() {
+  try {
+    window.localStorage.removeItem(IMPORT_QUEUE_KEY);
+    window.localStorage.removeItem(IMPORT_ACCOUNT_KEY);
+  } catch {
+    // see above
+  }
 }
 
+/** The staged rows and account, or null when there is no usable import. */
+function readStoredImport(): { rows: ImportRow[]; accountId: string | null } | null {
+  try {
+    const raw = window.localStorage.getItem(IMPORT_QUEUE_KEY);
+    const accountId = window.localStorage.getItem(IMPORT_ACCOUNT_KEY);
+    if (!raw) return null;
+    const rows = JSON.parse(raw) as ImportRow[];
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return { rows, accountId };
+  } catch {
+    return null; // a malformed queue is ignored
+  }
+}
 
 export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderProps) {
   const router = useRouter();
@@ -128,429 +92,145 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [name, setName] = useState("");
-  const [accounts, setAccounts] = useState<AccountOption[]>([]);
-  const [selectedAccountId, setSelectedAccountId] = useState("");
-
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [isActive, setIsActive] = useState(true);
-
-  const [triggerScope, setTriggerScope] = useState<TriggerScope>("specific");
-  const [postId, setPostId] = useState<string | null>(null);
-  const [postUrl, setPostUrl] = useState<string | null>(null);
-  const [postThumb, setPostThumb] = useState<string | null>(null);
-  // A post shared into Slipnote from the share sheet arrives as ?post=<link>.
-  const [sharedPostUrl] = useState<string | null>(() =>
-    mode === "new" && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("post") : null
-  );
-  const [postCaption, setPostCaption] = useState("");
-
-  // Post IDs already tied to another automation on this account, so the picker
-  // can flag them and the user knows not to double-assign. Maps postId ->
-  // the campaign name using it (for the tooltip).
-  const [usedPosts, setUsedPosts] = useState<Record<string, string>>({});
-
-  const [matchMode, setMatchMode] = useState<MatchMode>("specific");
-  const [keywordText, setKeywordText] = useState("");
-  const [dmTriggerEnabled, setDmTriggerEnabled] = useState(false);
+  const [form, setForm] = useState<CampaignForm>(EMPTY_FORM);
   const [extras, setExtras] = useState<CampaignExtras>(DEFAULT_EXTRAS);
-
-  const [publicReplyEnabled, setPublicReplyEnabled] = useState(false);
-  const [publicReplyMessages, setPublicReplyMessages] = useState<string[]>([""]);
-
-  const [openingDmEnabled, setOpeningDmEnabled] = useState(false);
-  const [openingDmMessage, setOpeningDmMessage] = useState("");
-  const [openingDmButtonLabel, setOpeningDmButtonLabel] = useState("");
-
-  const [dmMessage, setDmMessage] = useState("");
-  const [linkOpen, setLinkOpen] = useState(false);
-  const [trackedDestinationUrl, setTrackedDestinationUrl] = useState("");
-  const [linkButtonLabel, setLinkButtonLabel] = useState("Open link");
-  const [secondLinkOpen, setSecondLinkOpen] = useState(false);
-  const [secondaryDestinationUrl, setSecondaryDestinationUrl] = useState("");
-  const [secondaryButtonLabel, setSecondaryButtonLabel] = useState("Open link");
-  const [requireFollow, setRequireFollow] = useState(false);
-  const [followPromptMessage, setFollowPromptMessage] = useState("");
-  const [followPromptButtonLabel, setFollowPromptButtonLabel] =
-    useState("i'm following");
-  const [followUpEnabled, setFollowUpEnabled] = useState(false);
-  const [followUpMessage, setFollowUpMessage] = useState("");
-  const [followUpDelayMinutes, setFollowUpDelayMinutes] = useState(0);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
 
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dm");
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  // CSV import queue. When present, each save advances to the next row instead
-  // of returning to the campaigns list.
+  // A post shared into the app from the share sheet arrives as ?post=<link>.
+  const [sharedPostUrl] = useState<string | null>(() =>
+    mode === "new" && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("post") : null
+  );
+
+  // CSV import: the rows still to do (the first is on screen) and how many
+  // there were. While importing, each save loads the next row instead of
+  // returning to the list.
   const [importQueue, setImportQueue] = useState<ImportRow[] | null>(null);
   const [importTotal, setImportTotal] = useState(0);
 
-  const keywords = useMemo(
-    () =>
-      keywordText
-        .split(",")
-        .map((k) => k.trim())
-        .filter(Boolean),
-    [keywordText]
+  const update: UpdateForm = useCallback(
+    (change) => setForm((f) => ({ ...f, ...(typeof change === "function" ? change(f) : change) })),
+    []
   );
 
-  // Fetch the connected account's real avatar for the preview (cache-first so
-  // it shows instantly on a return visit instead of a blank circle).
-  useEffect(() => {
-    if (!selectedAccountId) return;
-    let cancelled = false;
-    const cacheKey = `ig-avatar:${selectedAccountId}`;
-    const cached = readCache<string | null>(cacheKey, 30 * 60 * 1000);
-    // Hydrating state from cache is a legitimate effect use here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (cached.data !== null) setAvatarUrl(cached.data);
+  const avatarUrl = useAccountAvatar(form.instagramAccountId);
+  const { usedPosts, markUsed } = useUsedPosts(form.instagramAccountId, mode === "edit" ? campaignId : undefined);
 
-    const params = new URLSearchParams({ instagramAccountId: selectedAccountId });
-    fetch(`/api/instagram/profile?${params}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return;
-        const url = d.success ? d.data.profilePictureUrl ?? null : null;
-        setAvatarUrl(url);
-        writeCache(cacheKey, url);
-      })
-      .catch(() => {
-        if (!cancelled && cached.data === null) setAvatarUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedAccountId]);
+  const applyRow = useCallback((row: ImportRow) => {
+    setForm((f) => formFromImportRow(row, f));
+    setError(null);
+  }, []);
 
-  // Load accounts (both modes need them for the preview username + selector).
+  // Accounts feed the selector and the preview's username in both modes.
   useEffect(() => {
     fetch("/api/dashboard/stats")
       .then((r) => r.json())
-      .then((payload) => {
-        if (!payload.success) return;
-        const next: AccountOption[] = payload.data.instagramAccounts ?? [];
-        setAccounts(next);
-        setSelectedAccountId(
-          (prev) => prev || payload.data.selectedInstagramAccountId || next[0]?.id || ""
-        );
+      .then((body) => {
+        if (!body.success) return;
+        const list: AccountOption[] = body.data.instagramAccounts ?? [];
+        setAccounts(list);
+        // An account already chosen (edited campaign, import) wins.
+        setForm((f) => ({
+          ...f,
+          instagramAccountId: f.instagramAccountId || body.data.selectedInstagramAccountId || list[0]?.id || "",
+        }));
       })
       .catch(() => setAccounts([]));
   }, []);
 
-  // Prefill when editing.
+  // Editing: load the campaign into the form.
   useEffect(() => {
     if (mode !== "edit" || !campaignId) return;
     fetch("/api/automations", { cache: "no-store" })
       .then((r) => r.json())
-      .then((payload) => {
-        if (!payload.success) return setNotFound(true);
-        const c = (payload.data as LoadedCampaign[]).find((x) => x.id === campaignId);
-        if (!c) return setNotFound(true);
-        setName(c.name);
-        setSelectedAccountId(c.instagramAccountId);
-        setTriggerScope(
-          c.matchAnyPost ? "any" : c.pendingNextReel ? "next" : "specific"
-        );
-        setPostId(c.postId);
-        setPostUrl(c.postUrl);
-        setMatchMode(c.matchAnyWord ? "any" : "specific");
-        setKeywordText(c.keywords.join(", "));
-        setDmTriggerEnabled(c.dmTriggerEnabled ?? false);
-        setExtras(extrasFromCampaign(c));
-        setPublicReplyEnabled(c.publicReplyEnabled);
-        setPublicReplyMessages(
-          c.publicReplyMessages?.length
-            ? c.publicReplyMessages
-            : c.publicReplyMessage
-              ? [c.publicReplyMessage]
-              : [""]
-        );
-        setOpeningDmEnabled(c.openingDmEnabled);
-        setOpeningDmMessage(c.openingDmMessage ?? "");
-        setOpeningDmButtonLabel(c.openingDmButtonLabel ?? "");
-        setDmMessage(c.dmMessage);
-        setLinkButtonLabel(c.linkButtonLabel ?? "Open link");
-        setIsActive(c.isActive);
-        const link = c.trackedLinks?.[0]?.destinationUrl ?? "";
-        setTrackedDestinationUrl(link);
-        setLinkOpen(Boolean(link));
-        const secondLink = c.trackedLinks?.[1];
-        setSecondaryDestinationUrl(secondLink?.destinationUrl ?? "");
-        setSecondaryButtonLabel(secondLink?.label ?? "Open link");
-        setSecondLinkOpen(Boolean(secondLink?.destinationUrl));
-        setRequireFollow(c.requireFollow ?? false);
-        setFollowPromptMessage(c.followPromptMessage ?? "");
-        setFollowPromptButtonLabel(
-          c.followPromptButtonLabel ?? "i'm following"
-        );
-        setFollowUpEnabled(c.followUpEnabled ?? false);
-        setFollowUpMessage(c.followUpMessage ?? "");
-        setFollowUpDelayMinutes(c.followUpDelayMinutes ?? 0);
+      .then((body) => {
+        if (!body.success) return setNotFound(true);
+        const campaign = (body.data as LoadedCampaign[]).find((c) => c.id === campaignId);
+        if (!campaign) return setNotFound(true);
+        setForm((f) => formFromCampaign(campaign, f));
+        setExtras(extrasFromCampaign(campaign));
       })
       .catch(() => setNotFound(true))
       .finally(() => setLoading(false));
   }, [mode, campaignId]);
 
-  // Track which posts on the selected account are already assigned to an
-  // automation, so the picker can highlight them. The campaign being edited is
-  // excluded — its own post should read as selected, not "taken".
-  useEffect(() => {
-    if (!selectedAccountId) return;
-    let cancelled = false;
-    fetch("/api/automations", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((payload) => {
-        if (cancelled || !payload.success) return;
-        const map: Record<string, string> = {};
-        for (const a of payload.data as LoadedCampaign[]) {
-          if (!a.postId) continue;
-          if (a.instagramAccountId !== selectedAccountId) continue;
-          if (mode === "edit" && a.id === campaignId) continue;
-          map[a.postId] = a.name;
-        }
-        setUsedPosts(map);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedAccountId, mode, campaignId]);
-
-  const [description, setDescription] = useState("");
-  const [drafting, setDrafting] = useState(false);
-  async function draftFromDescription() {
-    setDrafting(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/automations/draft", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ description }),
-      });
-      const p = await res.json();
-      if (p.success) prefillFromRow(p.data);
-      else setError(p.error ?? "No draft");
-    } catch {
-      setError("No draft");
-    } finally {
-      setDrafting(false);
-    }
-  }
-
-  // Prefill the editable fields from one queued import row. The reel is left
-  // unset so the user picks it per row.
-  function prefillFromRow(row: ImportRow) {
-    setName(row.name ?? "");
-    setTriggerScope("specific");
-    setPostId(null);
-    setPostUrl(null);
-    setPostThumb(null);
-    setPostCaption("");
-    setMatchMode("specific");
-    setKeywordText((row.keywords ?? []).join(", "));
-    setDmMessage(row.dmMessage ?? "");
-    setPublicReplyEnabled(Boolean(row.publicReply));
-    setPublicReplyMessages(row.publicReply ? [row.publicReply] : [""]);
-    const hasOpening = Boolean(row.openingDmMessage);
-    setOpeningDmEnabled(hasOpening);
-    setOpeningDmMessage(row.openingDmMessage ?? "");
-    setOpeningDmButtonLabel(
-      row.openingDmButtonLabel || (hasOpening ? "Send link" : "")
-    );
-    const link = row.trackedUrl ?? "";
-    setTrackedDestinationUrl(link);
-    setLinkOpen(Boolean(link));
-    setError(null);
-  }
-
-  // Pick up a staged CSV import (new mode only) and prefill the first row.
-  /* eslint-disable react-hooks/set-state-in-effect */
+  // Creating: pick up a CSV import staged by the import page.
   useEffect(() => {
     if (mode !== "new") return;
-    try {
-      const raw = window.localStorage.getItem(IMPORT_QUEUE_KEY);
-      const acct = window.localStorage.getItem(IMPORT_ACCOUNT_KEY);
-      if (!raw) return;
-      const queue = JSON.parse(raw) as ImportRow[];
-      if (!Array.isArray(queue) || queue.length === 0) return;
-      setImportQueue(queue);
-      setImportTotal(queue.length);
-      if (acct) setSelectedAccountId(acct);
-      prefillFromRow(queue[0]);
-    } catch {
-      // ignore a malformed queue
+    const staged = readStoredImport();
+    if (!staged) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from storage */
+    setImportQueue(staged.rows);
+    setImportTotal(staged.rows.length);
+    if (staged.accountId) update({ instagramAccountId: staged.accountId });
+    applyRow(staged.rows[0]);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [mode, update, applyRow]);
+
+  const username = accounts.find((a) => a.id === form.instagramAccountId)?.username ?? FALLBACK_USERNAME;
+
+  function backToList() {
+    // refresh() busts the router cache so the list shows the change instead of
+    // a stale (possibly empty) campaigns page.
+    router.push("/campaigns");
+    router.refresh();
+  }
+
+  /**
+   * Loads the next imported row. Returns false when there is none left (or no
+   * import at all), after clearing the finished import from storage.
+   */
+  function advanceImport(): boolean {
+    if (!importQueue) return false;
+    if (importQueue.length > 1) {
+      const remaining = importQueue.slice(1);
+      storeImportQueue(remaining);
+      setImportQueue(remaining);
+      applyRow(remaining[0]);
+      window.scrollTo({ top: 0 });
+      return true;
     }
-  }, [mode]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  const username =
-    accounts.find((a) => a.id === selectedAccountId)?.username ?? "yourbrand";
-
-  function handlePostSelect(
-    id: string,
-    url?: string,
-    thumb?: string,
-    caption?: string
-  ) {
-    setPostId(id);
-    setPostUrl(url ?? null);
-    setPostThumb(thumb ?? null);
-    setPostCaption(caption ?? "");
+    clearStoredImport();
+    return false;
   }
 
-  function ensureLinkToken() {
-    setDmMessage((cur) => (cur.includes("{link}") ? cur : `${cur.trim()} {link}`.trim()));
-  }
-
-  async function handleSubmit(activeValue: boolean) {
+  /** Skips the current imported row without saving it. */
+  function skipRow() {
+    if (!importQueue) return;
     setError(null);
+    if (!advanceImport()) backToList();
+  }
 
-    if (!selectedAccountId) return setError("Connect an Instagram account first.");
-    const otherTrigger = extras.liveCommentsEnabled || Boolean(extras.refKey.trim()) || extras.adTriggerEnabled;
-    if (triggerScope === "specific" && !postId && !otherTrigger)
-      return setError("Pick a post or reel to trigger the campaign.");
-    if (matchMode === "specific" && keywords.length === 0)
-      return setError("Add at least one keyword, or switch to any word.");
-    if (!dmMessage.trim()) return setError("Add the DM with the link.");
-    if (openingDmEnabled && (!openingDmMessage.trim() || !openingDmButtonLabel.trim()))
-      return setError("Your opening DM needs a message and a button label.");
+  async function save(isActive: boolean) {
+    setError(null);
+    const problem = validateCampaignForm(form, extras);
+    if (problem) return setError(problem);
 
     setSaving(true);
-
-    const payload = {
-      name: name.trim() || `Campaign for @${username}`,
-      instagramAccountId: selectedAccountId,
-      postId: triggerScope === "specific" ? postId : null,
-      postUrl: triggerScope === "specific" ? postUrl : null,
-      matchAnyPost: triggerScope === "any",
-      pendingNextReel: triggerScope === "next",
-      matchAnyWord: matchMode === "any",
-      keywords: matchMode === "any" ? [] : keywords,
-      dmTriggerEnabled,
-      dmMessage,
-      openingDmEnabled,
-      openingDmMessage: openingDmEnabled ? openingDmMessage : null,
-      openingDmButtonLabel: openingDmEnabled ? openingDmButtonLabel : null,
-      publicReplyEnabled,
-      publicReplyMessages: publicReplyEnabled
-        ? publicReplyMessages.map((m) => m.trim()).filter(Boolean)
-        : [],
-      trackedDestinationUrl: trackedDestinationUrl.trim() || "",
-      linkButtonLabel: linkButtonLabel.trim() || "Open link",
-      secondaryDestinationUrl: secondaryDestinationUrl.trim() || "",
-      secondaryButtonLabel: secondaryButtonLabel.trim() || "Open link",
-      requireFollow,
-      followPromptMessage: requireFollow ? followPromptMessage.trim() : "",
-      followPromptButtonLabel: requireFollow
-        ? followPromptButtonLabel.trim() || "i'm following"
-        : "",
-      followUpEnabled,
-      followUpMessage: followUpEnabled ? followUpMessage.trim() : "",
-      followUpDelayMinutes: followUpEnabled ? followUpDelayMinutes : 0,
-      isActive: activeValue,
-      ...cleanExtras(extras),
-    };
-
+    const payload = buildCampaignPayload(form, { username, isActive, extras: cleanExtras(extras) });
     try {
-      const res =
-        mode === "new"
-          ? await fetch("/api/automations", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            })
-          : await fetch(`/api/automations?id=${campaignId}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-      const data = await res.json();
-      if (data.success) {
-        // The post we just assigned is now in use. Reflect it immediately so
-        // the picker flags it on the next imported row — the fetch that builds
-        // this map doesn't re-run while the builder stays mounted through the
-        // import queue.
-        if (triggerScope === "specific" && postId) {
-          const assignedPostId = postId;
-          setUsedPosts((prev) => ({ ...prev, [assignedPostId]: payload.name }));
-        }
-        // Importing: advance to the next queued row instead of leaving.
-        if (importQueue && importQueue.length > 1) {
-          const remaining = importQueue.slice(1);
-          try {
-            window.localStorage.setItem(
-              IMPORT_QUEUE_KEY,
-              JSON.stringify(remaining)
-            );
-          } catch {
-            // ignore
-          }
-          setImportQueue(remaining);
-          prefillFromRow(remaining[0]);
-          setSaving(false);
-          if (typeof window !== "undefined") window.scrollTo({ top: 0 });
-          return;
-        }
-        if (importQueue) {
-          try {
-            window.localStorage.removeItem(IMPORT_QUEUE_KEY);
-            window.localStorage.removeItem(IMPORT_ACCOUNT_KEY);
-          } catch {
-            // ignore
-          }
-        }
-        // refresh() busts the router cache so the list reflects the save
-        // instead of landing on a stale (empty) campaigns page.
-        router.push("/campaigns");
-        router.refresh();
-      } else {
-        // Surface the specific field that failed validation instead of a
-        // generic "Invalid input".
-        const fieldErrors = data.details?.fieldErrors as
-          | Record<string, string[]>
-          | undefined;
-        const firstField = fieldErrors && Object.keys(fieldErrors)[0];
-        setError(
-          firstField
-            ? `${firstField}: ${fieldErrors[firstField][0]}`
-            : data.error ?? "Failed to save campaign"
-        );
-        if (typeof window !== "undefined")
-          window.scrollTo({ top: 0, behavior: "smooth" });
+      const res = await fetch(mode === "new" ? "/api/automations" : `/api/automations?id=${campaignId}`, {
+        method: mode === "new" ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json();
+      if (!body.success) {
+        setError(saveErrorMessage(body));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
       }
+      // Flag the post as taken right away so the next imported row shows it.
+      if (form.triggerScope === "specific" && form.postId) markUsed(form.postId, payload.name);
+      if (advanceImport()) return;
+      backToList();
     } catch {
       setError("Failed to save campaign");
     } finally {
       setSaving(false);
     }
-  }
-
-  // Skip the current imported row without saving a campaign for it, advancing
-  // to the next one (or finishing the import if it was the last).
-  function skipRow() {
-    if (!importQueue) return;
-    setError(null);
-    if (importQueue.length > 1) {
-      const remaining = importQueue.slice(1);
-      try {
-        window.localStorage.setItem(IMPORT_QUEUE_KEY, JSON.stringify(remaining));
-      } catch {
-        // ignore
-      }
-      setImportQueue(remaining);
-      prefillFromRow(remaining[0]);
-      if (typeof window !== "undefined") window.scrollTo({ top: 0 });
-      return;
-    }
-    // Last row skipped — finish the import.
-    try {
-      window.localStorage.removeItem(IMPORT_QUEUE_KEY);
-      window.localStorage.removeItem(IMPORT_ACCOUNT_KEY);
-    } catch {
-      // ignore
-    }
-    router.push("/campaigns");
-    router.refresh();
   }
 
   if (loading) {
@@ -571,579 +251,70 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
     );
   }
 
+  // New campaigns start listening; edits keep their status (Pause / Start
+  // listening in the header change it).
+  const saveKeepingStatus = () => save(mode === "new" ? true : form.isActive);
+  const saveLabel = saving ? "Saving…" : mode === "new" ? "Start listening" : "Save changes";
+
   return (
     <div className="space-y-6">
-      {importQueue && (
-        <div className="rounded border border-accent/30 bg-accent/5 px-4 py-3 text-sm">
-          <span className="font-medium text-foreground">
-            Importing {importTotal - importQueue.length + 1} of {importTotal}.
-          </span>{" "}
-          <span className="text-muted">
-            Fields are prefilled from your CSV. Pick the reel, edit anything, and
-            save to load the next one — or Skip if you don&rsquo;t want this one.
-          </span>
-        </div>
-      )}
+      {importQueue && <ImportBanner position={importTotal - importQueue.length + 1} total={importTotal} />}
 
-      {/* The campaign read as one sentence; each blank jumps to its field. */}
-      <div className="flex flex-col gap-5 border-b border-border pb-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-3">
-            {mode === "edit" ? (
-              <>
-                <span className="label-mono !text-foreground truncate">{name || "Untitled keyword"}</span>
-                <span className={`label-mono ${isActive ? "!text-success" : ""}`}>
-                  {isActive ? "● Listening" : "○ Paused"}
-                </span>
-              </>
-            ) : (
-              <span className="label-mono">Reads as</span>
-            )}
-          </div>
-          <p className="mt-2 max-w-4xl font-display text-3xl leading-[1.15] sm:text-[2.6rem]">
-            When someone comments{" "}
-            <Blank href="#words" empty={matchMode === "specific" && keywords.length === 0}>
-              {matchMode === "any" ? "anything" : keywords.length ? keywords.join(" or ") : "a keyword"}
-            </Blank>{" "}
-            on{" "}
-            <Blank href="#when" empty={triggerScope === "specific" && !postId}>
-              {triggerScope === "any"
-                ? "any post"
-                : triggerScope === "next"
-                  ? "my next post"
-                  : postId
-                    ? postCaption
-                      ? `“${postCaption.slice(0, 28).trim()}${postCaption.length > 28 ? "…" : ""}”`
-                      : "this post"
-                    : "a post"}
-            </Blank>
-            {publicReplyEnabled && publicReplyMessages.some((m) => m.trim()) && (
-              <>
-                , reply{" "}
-                <Blank href="#words">“{publicReplyMessages.find((m) => m.trim())}”</Blank>
-              </>
-            )}{" "}
-            and send{" "}
-            <Blank href="#note" empty={!dmMessage.trim()}>
-              {dmMessage.trim()
-                ? `“${dmMessage.trim().slice(0, 26).trim()}${dmMessage.trim().length > 26 ? "…" : ""}”`
-                : "a note"}
-            </Blank>
-            .
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {importQueue && (
-            <button
-              type="button"
-              onClick={skipRow}
-              disabled={saving}
-              className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted hover:text-foreground disabled:opacity-50"
-            >
-              {importQueue.length > 1 ? "Skip" : "Skip & finish"}
-            </button>
-          )}
-          {mode === "edit" &&
-            (isActive ? (
-              <button
-                type="button"
-                onClick={() => handleSubmit(false)}
-                disabled={saving}
-                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted hover:text-foreground disabled:opacity-50"
-              >
-                Pause
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSubmit(true)}
-                disabled={saving}
-                className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted hover:text-foreground disabled:opacity-50"
-              >
-                Start listening
-              </button>
-            ))}
-          <button
-            type="button"
-            onClick={() => handleSubmit(mode === "new" ? true : isActive)}
-            disabled={saving}
-            className="max-lg:hidden rounded-lg bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {saving ? "Saving…" : mode === "new" ? "Start listening" : "Save changes"}
-          </button>
-        </div>
-      </div>
+      <CampaignHeader
+        mode={mode}
+        form={form}
+        saving={saving}
+        importRowsLeft={importQueue ? importQueue.length : null}
+        saveLabel={saveLabel}
+        onSave={saveKeepingStatus}
+        onSaveWithStatus={save}
+        onSkip={skipRow}
+      />
 
       {/* min-w-0 on the cells: a grid item defaults to min-width:auto, so a
           long string widens the whole page instead of wrapping. */}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">
-      {/* Left: controls */}
-      <div className="space-y-8 min-w-0">
-        {error && (
-          <div className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error">
-            {error}
-          </div>
-        )}
+        <div className="space-y-8 min-w-0">
+          {error && <div className="rounded border border-error/20 bg-error/10 p-3 text-sm text-error">{error}</div>}
 
-        {mode === "new" && (
-          <div className="space-y-2 rounded-lg border border-dashed border-border p-3" data-testid="campaign-assistant">
-            <label className="text-sm font-semibold text-foreground" htmlFor="describe">
-              Describe it and we&apos;ll draft it
-            </label>
-            <textarea
-              id="describe"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="People who comment FRIDGE on my reel get the printable fridge sheet: https://example.com/sheet"
-              rows={2}
-              maxLength={2000}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
-            />
-            <button
-              type="button"
-              disabled={drafting || description.trim().length < 10}
-              onClick={() => void draftFromDescription()}
-              className="rounded border border-border px-3 py-1.5 text-sm text-foreground hover:bg-surface disabled:opacity-50"
-            >
-              {drafting ? "Drafting…" : "Draft it"}
-            </button>
-            <p className="text-xs text-muted">
-              It fills in the fields below. Check them and pick the post; nothing goes live until you tap Start listening.
-            </p>
-          </div>
-        )}
+          {mode === "new" && <DraftAssistant onDraft={applyRow} onError={setError} />}
 
-        <div className="space-y-3">
-          <label className="text-sm font-semibold text-foreground">
-            Name{" "}
-            <span className="font-normal text-muted">(optional, only you see it)</span>
-          </label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Fridge sheet"
-            className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-            maxLength={100}
-          />
-          {accounts.length > 1 && (
-            <div className="pt-2">
-              <AccountSelect
-                accounts={accounts}
-                value={selectedAccountId}
-                onChange={(id) => {
-                  setSelectedAccountId(id);
-                  setPostId(null);
-                  setPostUrl(null);
-                  setPostThumb(null);
-                }}
-                includeAll={false}
-                label="Instagram account"
-              />
-            </div>
-          )}
-        </div>
+          <NameAndAccount form={form} update={update} accounts={accounts} />
+          <TriggerSection form={form} update={update} usedPosts={usedPosts} sharedPostUrl={sharedPostUrl} />
+          <WordsSection form={form} update={update} />
+          <SendSection form={form} update={update} extras={extras} setExtras={setExtras} />
+          <DmSection form={form} update={update} extras={extras} setExtras={setExtras} />
 
-        <Section id="when" title="When someone comments on">
-          <Radio
-            checked={triggerScope === "specific"}
-            onSelect={() => setTriggerScope("specific")}
-          >
-            a specific post or reel
-          </Radio>
-          {triggerScope === "specific" && (
-            <div className="rounded-lg border border-border p-2">
-              <PostPicker
-                selectedPostId={postId}
-                instagramAccountId={selectedAccountId}
-                usedPostIds={usedPosts}
-                preselectUrl={sharedPostUrl}
-                onSelect={handlePostSelect}
-              />
-            </div>
-          )}
-          <Radio
-            checked={triggerScope === "any"}
-            onSelect={() => setTriggerScope("any")}
-          >
-            any post or reel
-          </Radio>
-          <Radio
-            checked={triggerScope === "next"}
-            onSelect={() => setTriggerScope("next")}
-          >
-            next post or reel
-          </Radio>
-        </Section>
-
-        <Section id="words" title="With the words">
-          <Radio
-            checked={matchMode === "specific"}
-            onSelect={() => setMatchMode("specific")}
-          >
-            a specific word or words
-          </Radio>
-          {matchMode === "specific" && (
-            <div className="space-y-1">
-              <input
-                value={keywordText}
-                onChange={(e) => setKeywordText(e.target.value)}
-                placeholder="Enter a word or multiple"
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-              />
-              <p className="text-xs text-muted">Use commas to separate words</p>
-            </div>
-          )}
-          <Radio
-            checked={matchMode === "any"}
-            onSelect={() => setMatchMode("any")}
-          >
-            any word
-          </Radio>
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
-            <span className="text-sm text-foreground">
-              also reply when someone DMs{" "}
-              {matchMode === "any" ? "anything" : "these words"}
-            </span>
-            <Toggle
-              on={dmTriggerEnabled}
-              onToggle={() => setDmTriggerEnabled(!dmTriggerEnabled)}
-            />
-          </div>
-          {dmTriggerEnabled && (
-            <p className="text-xs text-muted">
-              {matchMode === "any"
-                ? "Every DM to this account gets the reply below — use with care."
-                : "A DM containing any of these words gets the same reply, no comment needed."}
-            </p>
-          )}
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
-            <span className="text-sm text-foreground">
-              reply to their comments under the post
-            </span>
-            <Toggle
-              on={publicReplyEnabled}
-              onToggle={() => setPublicReplyEnabled(!publicReplyEnabled)}
-            />
-          </div>
-          {publicReplyEnabled && (
-            <div className="space-y-2">
-              {publicReplyMessages.map((msg, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <input
-                    value={msg}
-                    onChange={(e) =>
-                      setPublicReplyMessages((prev) =>
-                        prev.map((m, idx) => (idx === i ? e.target.value : m))
-                      )
-                    }
-                    placeholder="Sent you a DM! 📩"
-                    maxLength={1000}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                  />
-                  {publicReplyMessages.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPublicReplyMessages((prev) =>
-                          prev.filter((_, idx) => idx !== i)
-                        )
-                      }
-                      className="shrink-0 px-2 text-muted hover:text-error"
-                      aria-label="Remove reply"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
-              {publicReplyMessages.length < 10 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPublicReplyMessages((prev) => [...prev, ""])
-                  }
-                  className="text-xs font-medium text-accent hover:underline"
-                >
-                  + Add another reply
-                </button>
-              )}
-              <p className="text-xs text-muted">
-                One is picked at random each time, so replies don&apos;t look
-                identical.
-              </p>
-            </div>
-          )}
-        </Section>
-
-        <Section id="note" title="Send them">
-          <div className="rounded-lg border border-border p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">an opening DM</span>
-              <Toggle
-                on={openingDmEnabled}
-                onToggle={() => setOpeningDmEnabled(!openingDmEnabled)}
-              />
-            </div>
-            {openingDmEnabled && (
-              <div className="mt-3 space-y-2">
-                <textarea
-                  value={openingDmMessage}
-                  onChange={(e) => setOpeningDmMessage(e.target.value)}
-                  placeholder="Hey there! I'm so happy you're here 😊"
-                  rows={3}
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
-                  maxLength={1000}
-                />
-                <input
-                  value={openingDmButtonLabel}
-                  onChange={(e) => setOpeningDmButtonLabel(e.target.value)}
-                  placeholder="Send me the link"
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                  maxLength={64}
-                />
-                <AttachmentPicker
-                  value={extras.openingDmAttachments}
-                  onChange={(openingDmAttachments) => setExtras({ ...extras, openingDmAttachments })}
-                />
-                {extras.openingDmAttachments.length > 0 && (
-                  <p className="text-xs text-muted">
-                    Instagram lets the first reply to a comment carry text only, so these files go
-                    the moment they tap the button.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="mt-3 rounded-lg border border-border p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">
-                a follow requirement first
-              </span>
-              <Toggle
-                on={requireFollow}
-                onToggle={() => setRequireFollow(!requireFollow)}
-              />
-            </div>
-            {requireFollow && (
-              <div className="mt-3 space-y-2">
-                <textarea
-                  value={followPromptMessage}
-                  onChange={(e) => setFollowPromptMessage(e.target.value)}
-                  placeholder="one quick thing before i send it: follow the account, then tap the button and the link is yours"
-                  rows={3}
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
-                  maxLength={1000}
-                />
-                <input
-                  value={followPromptButtonLabel}
-                  onChange={(e) => setFollowPromptButtonLabel(e.target.value)}
-                  placeholder="i'm following"
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                  maxLength={20}
-                />
-                <p className="text-xs text-muted">
-                  We send the link only after they tap the button and Instagram
-                  confirms the follow. If it can&apos;t be verified, we send it
-                  anyway.
-                </p>
-              </div>
-            )}
-          </div>
-        </Section>
-
-        <Section title="And then">
-          <div className="rounded-lg border border-border p-3 space-y-2">
-            <span className="text-sm text-foreground">a DM with a link</span>
-            <textarea
-              value={dmMessage}
-              onChange={(e) => setDmMessage(e.target.value)}
-              placeholder="Write a message"
-              rows={3}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
-              maxLength={1000}
-            />
-            {linkOpen ? (
-              <div className="space-y-2">
-                <input
-                  value={trackedDestinationUrl}
-                  onChange={(e) => setTrackedDestinationUrl(e.target.value)}
-                  onBlur={ensureLinkToken}
-                  placeholder="https://yourlink.com/offer"
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                />
-                <input
-                  value={linkButtonLabel}
-                  onChange={(e) => setLinkButtonLabel(e.target.value)}
-                  placeholder="Button label (e.g. Open link)"
-                  maxLength={20}
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                />
-                {secondLinkOpen ? (
-                  <div className="space-y-2 border-t border-border pt-2">
-                    <input
-                      value={secondaryDestinationUrl}
-                      onChange={(e) => setSecondaryDestinationUrl(e.target.value)}
-                      placeholder="https://yourlink.com/second"
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                    />
-                    <input
-                      value={secondaryButtonLabel}
-                      onChange={(e) => setSecondaryButtonLabel(e.target.value)}
-                      placeholder="Second button label"
-                      maxLength={20}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                    />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSecondLinkOpen(true)}
-                    className="w-full rounded-lg border border-border py-2 text-sm text-muted hover:text-foreground"
-                  >
-                    + Add A Second Link
-                  </button>
-                )}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setLinkOpen(true)}
-                className="w-full rounded-lg border border-border py-2 text-sm text-muted hover:text-foreground"
-              >
-                + Add A Link
-              </button>
-            )}
-            <p className="text-xs text-muted">
-              {"{link}"} inserts the tracked link; {"{username}"} personalizes.
-            </p>
-            <AttachmentPicker
-              value={extras.dmAttachments}
-              onChange={(dmAttachments) => setExtras({ ...extras, dmAttachments })}
-              label="Attach an image, video, audio or PDF"
-            />
-            {extras.dmAttachments.length > 0 && !openingDmEnabled && (
-              <div className="space-y-1">
-                <input
-                  value={extras.attachmentButtonLabel}
-                  onChange={(e) => setExtras({ ...extras, attachmentButtonLabel: e.target.value })}
-                  placeholder="Send it here"
-                  maxLength={20}
-                  aria-label="Button that sends the files"
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none"
-                />
-                <p className="text-xs text-muted">
-                  Instagram lets the first reply to a comment carry text only, so the DM gets this
-                  button and the files go the moment they tap it. DMs and story replies get the
-                  files straight away.
-                </p>
-              </div>
-            )}
-          </div>
-          <div className="mt-3 rounded-lg border border-border p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">
-                a follow-up thank-you message
-              </span>
-              <Toggle
-                on={followUpEnabled}
-                onToggle={() => setFollowUpEnabled(!followUpEnabled)}
-              />
-            </div>
-            {followUpEnabled && (
-              <div className="mt-3 space-y-2">
-                <textarea
-                  value={followUpMessage}
-                  onChange={(e) => setFollowUpMessage(e.target.value)}
-                  placeholder="Btw just wanted to say thanks for following me, I appreciate the support 🙌"
-                  rows={3}
-                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none resize-none"
-                  maxLength={1000}
-                />
-                <AttachmentPicker
-                  value={extras.followUpAttachments}
-                  onChange={(followUpAttachments) => setExtras({ ...extras, followUpAttachments })}
-                />
-                <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
-                  <span className="text-xs text-muted">Send it</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1440}
-                    value={followUpDelayMinutes}
-                    onChange={(e) =>
-                      setFollowUpDelayMinutes(
-                        Math.max(0, Math.min(1440, Math.floor(Number(e.target.value) || 0)))
-                      )
-                    }
-                    className="w-20 rounded-lg border border-border bg-surface px-2 py-1 text-sm text-foreground focus:border-accent/40 focus:outline-none"
-                  />
-                  <span className="text-xs text-muted">
-                    minutes after the link
-                  </span>
-                </div>
-                <p className="text-xs text-muted">
-                  {followUpDelayMinutes > 0
-                    ? `Sent ${followUpDelayMinutes} min after they tap through.`
-                    : "Sent right after they tap through."}
-                  {" {username}"} personalizes it. Max 24 hours, to stay inside
-                  Instagram&apos;s messaging window.
-                </p>
-              </div>
-            )}
-          </div>
-        </Section>
-
-        <CampaignExtrasPanel
-          value={extras}
-          onChange={setExtras}
-          followUpEnabled={followUpEnabled}
-          firstFollowUpDelay={followUpEnabled ? followUpDelayMinutes : 0}
-        />
-      </div>
-
-      {/* Right: preview. On phones it comes first, folded, so the form stays in reach. */}
-      <div className="min-w-0 max-lg:order-first">
-        <button
-          type="button"
-          onClick={() => setPreviewOpen((v) => !v)}
-          aria-expanded={previewOpen}
-          className="flex w-full items-center justify-between border border-foreground px-4 py-3 text-sm lg:hidden"
-        >
-          <span>What they see</span>
-          <span aria-hidden="true">{previewOpen ? "−" : "+"}</span>
-        </button>
-        <div className={`lg:sticky lg:top-6 ${previewOpen ? "max-lg:mt-3" : "max-lg:hidden"}`}>
-          <CampaignPreview
-            tab={previewTab}
-            onTabChange={setPreviewTab}
-            username={username}
-            avatarUrl={avatarUrl}
-            postThumb={postThumb}
-            caption={postCaption}
-            sampleComment={keywords[0] ?? ""}
-            dmTriggerEnabled={dmTriggerEnabled}
-            publicReplyEnabled={publicReplyEnabled}
-            publicReplyMessage={publicReplyMessages.find((m) => m.trim()) ?? ""}
-            openingDmEnabled={openingDmEnabled}
-            openingDmMessage={openingDmMessage}
-            openingDmButtonLabel={openingDmButtonLabel}
-            revealMessage={dmMessage}
-            hasLink={Boolean(trackedDestinationUrl.trim())}
-            linkButtonLabel={linkButtonLabel || "Open link"}
-            linkUrl={trackedDestinationUrl.trim() || undefined}
-            hasSecondLink={
-              secondLinkOpen && Boolean(secondaryDestinationUrl.trim())
-            }
-            secondLinkButtonLabel={secondaryButtonLabel || "Open link"}
-            requireFollow={requireFollow}
-            followPromptMessage={followPromptMessage}
-            followPromptButtonLabel={followPromptButtonLabel || "i'm following"}
-            followUpEnabled={followUpEnabled}
-            followUpMessage={followUpMessage}
-            followUpDelayMinutes={followUpDelayMinutes}
+          <CampaignExtrasPanel
+            value={extras}
+            onChange={setExtras}
+            followUpEnabled={form.followUpEnabled}
+            firstFollowUpDelay={form.followUpEnabled ? form.followUpDelayMinutes : 0}
           />
         </div>
-      </div>
+
+        {/* The preview. On phones it comes first, folded, so the form stays in reach. */}
+        <div className="min-w-0 max-lg:order-first">
+          <button
+            type="button"
+            onClick={() => setPreviewOpen((open) => !open)}
+            aria-expanded={previewOpen}
+            className="flex w-full items-center justify-between border border-foreground px-4 py-3 text-sm lg:hidden"
+          >
+            <span>What they see</span>
+            <span aria-hidden="true">{previewOpen ? "−" : "+"}</span>
+          </button>
+          <div className={`lg:sticky lg:top-6 ${previewOpen ? "max-lg:mt-3" : "max-lg:hidden"}`}>
+            <CampaignPreview
+              tab={previewTab}
+              onTabChange={setPreviewTab}
+              username={username}
+              avatarUrl={avatarUrl}
+              postThumb={form.postThumb}
+              {...builderPreviewContent(form)}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Phones: the main action stays at the thumb, above the tab bar. */}
@@ -1153,11 +324,11 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       >
         <button
           type="button"
-          onClick={() => handleSubmit(mode === "new" ? true : isActive)}
+          onClick={saveKeepingStatus}
           disabled={saving}
           className="w-full rounded bg-accent py-3 text-sm font-medium text-white disabled:opacity-50"
         >
-          {saving ? "Saving…" : mode === "new" ? "Start listening" : "Save changes"}
+          {saveLabel}
         </button>
       </div>
     </div>

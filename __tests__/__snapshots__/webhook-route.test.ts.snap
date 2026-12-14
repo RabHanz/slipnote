@@ -31,6 +31,28 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
     },
   ],
   [
+    "instagramAccount.findUnique",
+    {
+      "select": {
+        "workspaceId": true,
+      },
+      "where": {
+        "instagramId": "ig9",
+      },
+    },
+  ],
+  [
+    "webhookEvent.update",
+    {
+      "data": {
+        "workspaceId": "ws1",
+      },
+      "where": {
+        "id": "we1",
+      },
+    },
+  ],
+  [
     "queue.add",
     "process-comment",
     {
@@ -46,28 +68,6 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
     },
     {
       "jobId": "comment_ig1_c1",
-    },
-  ],
-  [
-    "webhookEvent.update",
-    {
-      "data": {
-        "workspaceId": "ws1",
-      },
-      "where": {
-        "id": "we1",
-      },
-    },
-  ],
-  [
-    "instagramAccount.findUnique",
-    {
-      "select": {
-        "workspaceId": true,
-      },
-      "where": {
-        "instagramId": "ig9",
-      },
     },
   ],
   [
@@ -115,17 +115,6 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
     },
   ],
   [
-    "instagramAccount.findUnique",
-    {
-      "select": {
-        "workspaceId": true,
-      },
-      "where": {
-        "instagramId": "ig1",
-      },
-    },
-  ],
-  [
     "queue.add",
     "process-message",
     {
@@ -140,28 +129,6 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
     },
     {
       "jobId": "message_ig1_YVdkZlo6Mi8reA",
-    },
-  ],
-  [
-    "webhookEvent.update",
-    {
-      "data": {
-        "workspaceId": "ws1",
-      },
-      "where": {
-        "id": "we1",
-      },
-    },
-  ],
-  [
-    "instagramAccount.findUnique",
-    {
-      "select": {
-        "workspaceId": true,
-      },
-      "where": {
-        "instagramId": "ig9",
-      },
     },
   ],
   [

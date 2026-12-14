@@ -116,6 +116,12 @@ describe("webhook verification (GET)", () => {
     }
   });
 
+  it("refuses an empty verify token even when the setting is empty", async () => {
+    vi.stubEnv("WEBHOOK_VERIFY_TOKEN", "");
+    const res = await GET(new NextRequest("https://sn.test/api/webhook?hub.mode=subscribe&hub.verify_token=&hub.challenge=1"));
+    expect(res.status).toBe(403);
+  });
+
   it("refuses everything when no verify token is configured", async () => {
     vi.stubEnv("WEBHOOK_VERIFY_TOKEN", undefined);
     const res = await GET(new NextRequest("https://sn.test/api/webhook?hub.mode=subscribe&hub.challenge=1"));
@@ -210,6 +216,28 @@ describe("webhook delivery (POST)", () => {
       "webhookEvent.update",
       { where: { id: "we1" }, data: { status: "FAILED", errorMessage: "redis down", processedAt: true } },
     ]);
+  });
+
+  it("files the delivery under its workspace before queueing, even when queueing then fails", async () => {
+    state.accounts = { ig1: { workspaceId: "ws1" }, ig2: { workspaceId: "ws2" } };
+    parsers.comments = [
+      { instagramAccountId: "ig1", commentId: "c1", commentText: "x", commenterId: "u1", mediaId: "m1" },
+      { instagramAccountId: "ig1", commentId: "c2", commentText: "y", commenterId: "u2", mediaId: "m1" },
+    ];
+    parsers.messages = [{ instagramAccountId: "ig2", messageId: "m9", messageText: "hi", senderId: "u3", kind: "dm" }];
+    state.failQueueOn = "process-comment";
+    await post(JSON.stringify({ object: "instagram" }));
+    expect(log.filter((e) => e[0] === "instagramAccount.findUnique")).toHaveLength(2);
+    expect(log.filter((e) => e[0] === "webhookEvent.update").map((e) => (e[1] as { data: object }).data)).toEqual([
+      { workspaceId: "ws2" },
+      { status: "FAILED", errorMessage: "redis down", processedAt: true },
+    ]);
+  });
+
+  it("leaves the delivery unfiled when no account is ours", async () => {
+    parsers.comments = [{ instagramAccountId: "ig-unknown", commentId: "c1", commentText: "x", commenterId: "u1", mediaId: "m1" }];
+    await post(JSON.stringify({ object: "instagram" }));
+    expect(log.map((e) => e[0])).toEqual(["verify", "webhookEvent.create", "instagramAccount.findUnique", "queue.add", "webhookEvent.update"]);
   });
 
   it("acknowledges a delivery with nothing in it", async () => {

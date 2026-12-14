@@ -1,32 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
-import { getDMQueue } from "@/lib/queue/client";
 import {
   parseCommentEvents,
   parseMessageEvents,
   parsePostbackEvents,
   parseReadEvents,
   verifyWebhookSignature,
+  type WebhookCommentEvent,
+  type WebhookMessageEvent,
+  type WebhookPostbackEvent,
+  type WebhookReadEvent,
 } from "@/lib/meta/webhook";
-import { MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from "@/lib/queue/client";
-import { Prisma } from "@/app/generated/prisma/client";
+import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from "@/lib/queue/client";
 
-const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
+/**
+ * Meta's webhook for the Instagram accounts. GET is the one-time subscription
+ * handshake; POST is every delivery. A delivery is checked, stored, and turned
+ * into worker jobs; the work itself happens in the DM worker, so Meta gets its
+ * answer quickly.
+ */
 
+/** Someone read an opening DM but didn't tap its button: send the next step anyway after this long. */
+const READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
+const COMMENT_JOB_NAME = "process-comment";
+
+type DmQueue = ReturnType<typeof getDMQueue>;
+type Payload<T extends (payload: never) => unknown> = Parameters<T>[0];
+
+function fail(error: string, status: number) {
+  return NextResponse.json({ success: false, error }, { status });
+}
+
+/** Meta's subscription handshake: echo the challenge when the verify token is ours. */
 export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams;
-  const mode = searchParams.get("hub.mode");
-  const token = searchParams.get("hub.verify_token");
-  const challenge = searchParams.get("hub.challenge");
-
-  if (mode === "subscribe" && token === process.env.WEBHOOK_VERIFY_TOKEN) {
-    return new NextResponse(challenge, { status: 200 });
+  const query = request.nextUrl.searchParams;
+  const ourToken = process.env.WEBHOOK_VERIFY_TOKEN;
+  const isOurs = Boolean(ourToken) && query.get("hub.verify_token") === ourToken;
+  if (query.get("hub.mode") === "subscribe" && isOurs) {
+    return new NextResponse(query.get("hub.challenge"), { status: 200 });
   }
-
-  return NextResponse.json(
-    { success: false, error: "Verification failed" },
-    { status: 403 }
-  );
+  return fail("Verification failed", 403);
 }
 
 export async function POST(request: NextRequest) {
@@ -34,228 +48,194 @@ export async function POST(request: NextRequest) {
   const signature = request.headers.get("x-hub-signature-256");
 
   if (!verifyWebhookSignature(rawBody, signature)) {
-    // Record the attempt so a signature mismatch is visible rather than a
-    // silent 401. This is the common symptom of FACEBOOK_APP_SECRET being
-    // set to the wrong app's secret for the webhook's signing key.
-    await prisma.operationalEvent
-      .create({
-        data: {
-          source: "SYSTEM",
-          level: "WARNING",
-          message: "Webhook signature verification failed",
-          payload: {
-            hadSignatureHeader: Boolean(signature),
-            bodyLength: rawBody.length,
-            bodyPreview: rawBody.slice(0, 200),
-          },
-        },
-      })
-      .catch(() => {});
-    return NextResponse.json(
-      { success: false, error: "Invalid signature" },
-      { status: 401 }
-    );
+    await recordSignatureFailure(rawBody, signature);
+    return fail("Invalid signature", 401);
   }
 
   let payload: unknown;
   try {
     payload = JSON.parse(rawBody);
   } catch {
-    return NextResponse.json(
-      { success: false, error: "Invalid JSON" },
-      { status: 400 }
-    );
+    return fail("Invalid JSON", 400);
   }
 
-  const webhookEvent = await prisma.webhookEvent.create({
-    data: {
-      object:
-        typeof payload === "object" && payload && "object" in payload
-          ? String(payload.object)
-          : null,
-      payload: payload as Prisma.InputJsonValue,
-      status: "PENDING",
-    },
+  const event = await prisma.webhookEvent.create({
+    data: { object: objectOf(payload), payload: payload as Prisma.InputJsonValue, status: "PENDING" },
   });
 
   try {
-    const commentEvents = parseCommentEvents(
-      payload as Parameters<typeof parseCommentEvents>[0]
-    );
-    const queue = getDMQueue();
-
-    for (const event of commentEvents) {
-      const account = await prisma.instagramAccount.findUnique({
-        where: { instagramId: event.instagramAccountId },
-        select: { workspaceId: true },
-      });
-
-      await queue.add(
-        "process-comment",
-        {
-          instagramAccountId: event.instagramAccountId,
-          commentId: event.commentId,
-          commentText: event.commentText,
-          commenterId: event.commenterId,
-          commenterName: event.commenterName,
-          mediaId: event.mediaId,
-          originalMediaId: event.originalMediaId,
-          source: "WEBHOOK",
-          live: event.live,
-        },
-        {
-          jobId: `comment_${event.instagramAccountId}_${event.commentId}`,
-        }
-      );
-
-      if (account) {
-        await prisma.webhookEvent.update({
-          where: { id: webhookEvent.id },
-          data: { workspaceId: account.workspaceId },
-        });
-      }
-    }
-
-    // Button taps from opening DMs → deliver the reveal message.
-    const postbackEvents = parsePostbackEvents(
-      payload as Parameters<typeof parsePostbackEvents>[0]
-    );
-
-    for (const event of postbackEvents) {
-      await queue.add(
-        POSTBACK_JOB_NAME,
-        {
-          instagramAccountId: event.instagramAccountId,
-          userId: event.userId,
-          payload: event.payload,
-          mid: event.mid,
-        },
-        {
-          // BullMQ forbids ":" in custom job ids, and the payload is
-          // "reveal:<id>", so build with underscores and strip any colons.
-          jobId: `postback_${event.instagramAccountId}_${event.userId}_${(
-            event.mid ?? event.payload
-          ).replace(/:/g, "_")}`,
-        }
-      );
-    }
-
-    // Inbound DMs → keyword-triggered autoreply.
-    const messageEvents = parseMessageEvents(
-      payload as Parameters<typeof parseMessageEvents>[0]
-    );
-
-    for (const event of messageEvents) {
-      const account = await prisma.instagramAccount.findUnique({
-        where: { instagramId: event.instagramAccountId },
-        select: { workspaceId: true },
-      });
-
-      await queue.add(
-        MESSAGE_JOB_NAME,
-        {
-          instagramAccountId: event.instagramAccountId,
-          messageId: event.messageId,
-          messageText: event.messageText,
-          senderId: event.senderId,
-          kind: event.kind,
-          quickReplyPayload: event.quickReplyPayload,
-          ref: event.ref,
-          adId: event.adId,
-        },
-        {
-          // Message ids can contain characters BullMQ rejects in a job id (":"
-          // in particular). base64url encodes into exactly the allowed alphabet
-          // and stays injective — substituting invalid characters would let two
-          // distinct mids collapse onto one job id, silently dropping a reply.
-          jobId: `message_${event.instagramAccountId}_${Buffer.from(
-            event.messageId
-          ).toString("base64url")}`,
-        }
-      );
-
-      if (account) {
-        await prisma.webhookEvent.update({
-          where: { id: webhookEvent.id },
-          data: { workspaceId: account.workspaceId },
-        });
-      }
-    }
-
-    // If a user reads the opening DM and never taps the button, deliver the
-    // same next-step DM after five minutes. The worker no-ops this delayed job
-    // if a real button tap has already delivered the reveal.
-    const readEvents = parseReadEvents(
-      payload as Parameters<typeof parseReadEvents>[0]
-    );
-
-    for (const event of readEvents) {
-      const openingLogs = await prisma.dmLog.findMany({
-        where: {
-          commenterId: event.userId,
-          status: "SENT",
-          automation: {
-            isActive: true,
-            openingDmEnabled: true,
-            instagramAccount: {
-              instagramId: event.instagramAccountId,
-            },
-          },
-        },
-        select: {
-          automation: {
-            select: {
-              id: true,
-            },
-          },
-        },
-      });
-
-      const scheduledAutomationIds = new Set<string>();
-      for (const log of openingLogs) {
-        const automation = log.automation;
-        if (scheduledAutomationIds.has(automation.id)) continue;
-        scheduledAutomationIds.add(automation.id);
-
-        await queue.add(
-          POSTBACK_JOB_NAME,
-          {
-            instagramAccountId: event.instagramAccountId,
-            userId: event.userId,
-            payload: `reveal:${automation.id}`,
-            fallback: true,
-          },
-          {
-            delay: OPENING_DM_READ_FALLBACK_DELAY_MS,
-            jobId: `read_fallback_${event.instagramAccountId}_${event.userId}_${automation.id}`,
-          }
-        );
-      }
-    }
-
+    await queueJobs(payload, event.id);
     await prisma.webhookEvent.update({
-      where: { id: webhookEvent.id },
-      data: {
-        status: "PROCESSED",
-        processedAt: new Date(),
-      },
+      where: { id: event.id },
+      data: { status: "PROCESSED", processedAt: new Date() },
     });
-
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
     await prisma.webhookEvent.update({
-      where: { id: webhookEvent.id },
+      where: { id: event.id },
       data: {
         status: "FAILED",
-        errorMessage: message,
+        errorMessage: error instanceof Error ? error.message : "Unknown error",
         processedAt: new Date(),
       },
     });
+    return fail("Webhook processing failed", 500);
+  }
+}
 
-    return NextResponse.json(
-      { success: false, error: "Webhook processing failed" },
-      { status: 500 }
+/**
+ * A refused signature is logged, never silent: its usual cause is an app
+ * secret from the wrong Meta app, and a bare 401 would hide that. Logging is
+ * best effort; the answer is 401 either way.
+ */
+async function recordSignatureFailure(rawBody: string, signature: string | null) {
+  await prisma.operationalEvent
+    .create({
+      data: {
+        source: "SYSTEM",
+        level: "WARNING",
+        message: "Webhook signature verification failed",
+        payload: {
+          hadSignatureHeader: Boolean(signature),
+          bodyLength: rawBody.length,
+          bodyPreview: rawBody.slice(0, 200),
+        },
+      },
+    })
+    .catch(() => {});
+}
+
+/** The delivery's `object` ("instagram"), kept as a column for filtering. */
+function objectOf(payload: unknown): string | null {
+  return typeof payload === "object" && payload !== null && "object" in payload ? String(payload.object) : null;
+}
+
+async function queueJobs(payload: unknown, eventId: string) {
+  const queue = getDMQueue();
+  const comments = parseCommentEvents(payload as Payload<typeof parseCommentEvents>);
+  const postbacks = parsePostbackEvents(payload as Payload<typeof parsePostbackEvents>);
+  const messages = parseMessageEvents(payload as Payload<typeof parseMessageEvents>);
+  const reads = parseReadEvents(payload as Payload<typeof parseReadEvents>);
+
+  await attributeToWorkspace(eventId, [...comments, ...messages]);
+  for (const comment of comments) await queueComment(queue, comment);
+  for (const postback of postbacks) await queuePostback(queue, postback);
+  for (const message of messages) await queueMessage(queue, message);
+  for (const read of reads) await queueReadFallbacks(queue, read);
+}
+
+/**
+ * File the stored delivery under the workspace that owns its account, so it
+ * shows in that workspace's logs. Done before any job is queued, so a delivery
+ * that then fails is still filed. Each account is looked up once; when one
+ * delivery spans accounts, the last one found wins.
+ */
+async function attributeToWorkspace(eventId: string, events: { instagramAccountId: string }[]) {
+  let workspaceId: string | undefined;
+  for (const instagramId of new Set(events.map((event) => event.instagramAccountId))) {
+    const account = await prisma.instagramAccount.findUnique({
+      where: { instagramId },
+      select: { workspaceId: true },
+    });
+    if (account) workspaceId = account.workspaceId;
+  }
+  if (workspaceId) {
+    await prisma.webhookEvent.update({ where: { id: eventId }, data: { workspaceId } });
+  }
+}
+
+// Job ids make a redelivered event a no-op: BullMQ keeps one job per id.
+// BullMQ refuses ":" in a custom id, which the ids below account for.
+
+/** A comment: match it against the account's campaigns and reply. */
+function queueComment(queue: DmQueue, comment: WebhookCommentEvent) {
+  return queue.add(
+    COMMENT_JOB_NAME,
+    {
+      instagramAccountId: comment.instagramAccountId,
+      commentId: comment.commentId,
+      commentText: comment.commentText,
+      commenterId: comment.commenterId,
+      commenterName: comment.commenterName,
+      mediaId: comment.mediaId,
+      originalMediaId: comment.originalMediaId,
+      source: "WEBHOOK",
+      live: comment.live,
+    },
+    { jobId: `comment_${comment.instagramAccountId}_${comment.commentId}` }
+  );
+}
+
+/** A button tap on an opening DM: send what it promised. */
+function queuePostback(queue: DmQueue, postback: WebhookPostbackEvent) {
+  // The payload looks like "reveal:<id>", so colons become underscores.
+  const tapId = (postback.mid ?? postback.payload).replace(/:/g, "_");
+  return queue.add(
+    POSTBACK_JOB_NAME,
+    {
+      instagramAccountId: postback.instagramAccountId,
+      userId: postback.userId,
+      payload: postback.payload,
+      mid: postback.mid,
+    },
+    { jobId: `postback_${postback.instagramAccountId}_${postback.userId}_${tapId}` }
+  );
+}
+
+/** A DM to the account: the keyword autoreply, quick replies, story mentions, ref links and ads. */
+function queueMessage(queue: DmQueue, message: WebhookMessageEvent) {
+  // base64url, not character replacement: it only uses characters BullMQ
+  // allows and keeps two different message ids from sharing one job, which
+  // would silently drop a reply.
+  const messageKey = Buffer.from(message.messageId).toString("base64url");
+  return queue.add(
+    MESSAGE_JOB_NAME,
+    {
+      instagramAccountId: message.instagramAccountId,
+      messageId: message.messageId,
+      messageText: message.messageText,
+      senderId: message.senderId,
+      kind: message.kind,
+      quickReplyPayload: message.quickReplyPayload,
+      ref: message.ref,
+      adId: message.adId,
+    },
+    { jobId: `message_${message.instagramAccountId}_${messageKey}` }
+  );
+}
+
+/**
+ * Someone read their opening DM. For each live campaign that sent them one,
+ * queue the reveal after a grace period, as if they had tapped the button.
+ * The worker drops it if a real tap delivered the reveal first.
+ */
+async function queueReadFallbacks(queue: DmQueue, read: WebhookReadEvent) {
+  const openingDms = await prisma.dmLog.findMany({
+    where: {
+      commenterId: read.userId,
+      status: "SENT",
+      automation: {
+        isActive: true,
+        openingDmEnabled: true,
+        instagramAccount: { instagramId: read.instagramAccountId },
+      },
+    },
+    select: { automation: { select: { id: true } } },
+  });
+
+  for (const campaignId of new Set(openingDms.map((dm) => dm.automation.id))) {
+    await queue.add(
+      POSTBACK_JOB_NAME,
+      {
+        instagramAccountId: read.instagramAccountId,
+        userId: read.userId,
+        payload: `reveal:${campaignId}`,
+        fallback: true,
+      },
+      {
+        delay: READ_FALLBACK_DELAY_MS,
+        jobId: `read_fallback_${read.instagramAccountId}_${read.userId}_${campaignId}`,
+      }
     );
   }
 }

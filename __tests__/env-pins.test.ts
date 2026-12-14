@@ -37,6 +37,8 @@ describe("env pins", () => {
   it("uses NEXTAUTH_URL as the base, else localhost", () => {
     vi.stubEnv("NEXTAUTH_URL", "https://app.test");
     expect(getBaseUrl()).toBe("https://app.test");
+    vi.stubEnv("NEXTAUTH_URL", "https://app.test//");
+    expect(getBaseUrl()).toBe("https://app.test");
     unset("NEXTAUTH_URL");
     expect(getBaseUrl()).toBe("http://localhost:3000");
   });
@@ -62,12 +64,12 @@ describe("env pins", () => {
     expect([getMetaConfigId(), isUnifiedLogin()]).toEqual(["cfg", true]);
   });
 
-  it("defaults the Graph API version, but keeps an empty override", () => {
+  it("defaults the Graph API version, also when it is set empty", () => {
     unset("META_GRAPH_API_VERSION");
     expect(getMetaGraphApiVersion()).toBe("v25.0");
     vi.stubEnv("META_GRAPH_API_VERSION", "v30.0");
     expect(getMetaGraphApiVersion()).toBe("v30.0");
     vi.stubEnv("META_GRAPH_API_VERSION", "");
-    expect(getMetaGraphApiVersion()).toBe("");
+    expect(getMetaGraphApiVersion()).toBe("v25.0");
   });
 });

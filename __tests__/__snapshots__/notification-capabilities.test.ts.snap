@@ -1,0 +1,238 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`notification capabilities > keep every name, tool, description, scope, route, flag and input schema 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Notifications",
+    "description": "Which notices reach your devices: holds (an agent is waiting on you to confirm), failures (a DM did not send) and reconnect (an Instagram account needs signing in again). Also the Web Push public key.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "notifications.preferences",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/notifications/preferences",
+    },
+    "scope": "read",
+    "title": "Notification settings",
+    "tool": "get_notification_preferences",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Notifications",
+    "description": "Switch holds, failures or reconnect notices on or off for your devices. Fields you leave out keep their value.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "failures": {
+          "type": "boolean",
+        },
+        "holds": {
+          "type": "boolean",
+        },
+        "reconnect": {
+          "type": "boolean",
+        },
+      },
+      "type": "object",
+    },
+    "name": "notifications.set_preferences",
+    "preview": false,
+    "rest": {
+      "method": "PATCH",
+      "path": "/notifications/preferences",
+    },
+    "scope": "write",
+    "title": "Change notification settings",
+    "tool": "set_notification_preferences",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Notifications",
+    "description": "Browsers and phones signed up for your notifications, with when each last got one.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "notifications.devices",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/notifications/devices",
+    },
+    "scope": "read",
+    "title": "Devices that get notifications",
+    "tool": "list_notification_devices",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Notifications",
+    "description": "Register a browser's Web Push subscription (kind web, endpoint and keys from PushManager.subscribe) or the Slipnote app's FCM token (kind fcm). Registering the same endpoint again updates it.",
+    "entity": true,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "properties": {
+            "endpoint": {
+              "format": "uri",
+              "type": "string",
+            },
+            "keys": {
+              "properties": {
+                "auth": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "p256dh": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "p256dh",
+                "auth",
+              ],
+              "type": "object",
+            },
+            "kind": {
+              "const": "web",
+              "type": "string",
+            },
+            "label": {
+              "maxLength": 80,
+              "type": "string",
+            },
+          },
+          "required": [
+            "kind",
+            "endpoint",
+            "keys",
+          ],
+          "type": "object",
+        },
+        {
+          "properties": {
+            "endpoint": {
+              "description": "The device's FCM registration token",
+              "maxLength": 4096,
+              "minLength": 20,
+              "type": "string",
+            },
+            "kind": {
+              "const": "fcm",
+              "type": "string",
+            },
+            "label": {
+              "maxLength": 80,
+              "type": "string",
+            },
+          },
+          "required": [
+            "kind",
+            "endpoint",
+          ],
+          "type": "object",
+        },
+      ],
+    },
+    "name": "notifications.add_device",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/notifications/devices",
+    },
+    "scope": "write",
+    "title": "Sign a device up for notifications",
+    "tool": "add_notification_device",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Notifications",
+    "description": "Remove one device from your notifications. Agents get a hold to confirm first, so a phone can't be silenced behind your back.",
+    "entity": true,
+    "hold": true,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "notifications.remove_device",
+    "preview": true,
+    "rest": {
+      "method": "DELETE",
+      "path": "/notifications/devices/{id}",
+    },
+    "scope": "write",
+    "title": "Stop notifications on a device",
+    "tool": "remove_notification_device",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+    },
+    "area": "Notifications",
+    "description": "Send one test notice to every device you signed up, to check they arrive.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "notifications.test",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/notifications/test",
+    },
+    "scope": "write",
+    "title": "Send a test notification",
+    "tool": "send_test_notification",
+  },
+]
+`;

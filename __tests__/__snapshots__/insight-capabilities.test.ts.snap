@@ -1,0 +1,372 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`insight capabilities > keep every name, tool, description, scope, route, flag and input schema 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "The numbers behind the Today page, from the event spine: week totals, 14 days of sends, top keywords, and the latest activity as threads (the comment or message that started each, with the reply, DMs, taps, follow checks, clicks and emails under it).",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "instagramAccountId": {
+          "description": "An account id, or 'all'",
+          "type": "string",
+        },
+        "only": {
+          "description": "'comments' for the plain list of comments, without the steps under each",
+          "enum": [
+            "comments",
+          ],
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "stats.get",
+    "rest": {
+      "method": "GET",
+      "path": "/stats",
+    },
+    "scope": "read",
+    "title": "Dashboard numbers",
+    "tool": "get_stats",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "The Today page as data: one sentence for the week, the week's funnel numbers, and the list of things that need the owner (including agent proposals waiting on a confirm).",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "instagramAccountId": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "summary.today",
+    "rest": {
+      "method": "GET",
+      "path": "/summary",
+    },
+    "scope": "read",
+    "title": "What happened",
+    "tool": "get_summary",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "Every keyword that is listening, which campaign owns it, whether it is on, and its comments and notes in the last 30 days.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "instagramAccountId": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "keywords.list",
+    "rest": {
+      "method": "GET",
+      "path": "/keywords",
+    },
+    "scope": "read",
+    "title": "List keywords",
+    "tool": "list_keywords",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "by": {
+          "default": "keyword",
+          "enum": [
+            "post",
+            "keyword",
+            "campaign",
+            "partner",
+            "utm_content",
+          ],
+          "type": "string",
+        },
+        "days": {
+          "default": 30,
+          "maximum": 365,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "instagramAccountId": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "funnel.get",
+    "rest": {
+      "method": "GET",
+      "path": "/funnel",
+    },
+    "scope": "read",
+    "title": "Funnel by post, keyword, campaign, partner or link",
+    "tool": "get_funnel",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "Everything one person did and got, newest first, with the post, keyword, campaign, partner and tags behind each step. Find them by person_id, username, email, or contact_id with instagramAccountId.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "contact_id": {
+          "type": "string",
+        },
+        "email": {
+          "type": "string",
+        },
+        "instagramAccountId": {
+          "type": "string",
+        },
+        "person_id": {
+          "type": "string",
+        },
+        "username": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "journey.get",
+    "rest": {
+      "method": "GET",
+      "path": "/journey",
+    },
+    "scope": "read",
+    "title": "One person's journey",
+    "tool": "get_journey",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Insights",
+    "description": "Every recorded event, newest first: who did it, how we learned it, and what it came from. Types: comment.received, comment.matched, message.received, message.matched, reply.sent, dm.sent, dm.failed, dm.skipped, button.tapped, follow.confirmed, follow.missing, slip.issued, link.previewed, link.clicked, lead.captured, conversion.recorded, message.sent, escalation.opened, escalation.answered, tool.called, tool.held, person.merged, person.split.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "campaign_id": {
+          "type": "string",
+        },
+        "instagramAccountId": {
+          "type": "string",
+        },
+        "limit": {
+          "default": 100,
+          "maximum": 500,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "post_id": {
+          "type": "string",
+        },
+        "type": {
+          "enum": [
+            "comment.received",
+            "comment.matched",
+            "message.received",
+            "message.matched",
+            "reply.sent",
+            "dm.sent",
+            "dm.failed",
+            "dm.skipped",
+            "button.tapped",
+            "follow.confirmed",
+            "follow.missing",
+            "slip.issued",
+            "link.previewed",
+            "link.clicked",
+            "lead.captured",
+            "conversion.recorded",
+            "message.sent",
+            "escalation.opened",
+            "escalation.answered",
+            "tool.called",
+            "tool.held",
+            "person.merged",
+            "person.split",
+          ],
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "events.list",
+    "rest": {
+      "method": "GET",
+      "path": "/events",
+    },
+    "scope": "read",
+    "title": "The event trail",
+    "tool": "list_events",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Insights",
+    "description": "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and value_cents for a purchase. The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "currency": {
+          "maxLength": 3,
+          "minLength": 3,
+          "type": "string",
+        },
+        "email": {
+          "format": "email",
+          "maxLength": 320,
+          "pattern": "^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string",
+        },
+        "external_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "kind": {
+          "enum": [
+            "email",
+            "lead",
+            "purchase",
+            "booking",
+            "other",
+          ],
+          "type": "string",
+        },
+        "name": {
+          "maxLength": 200,
+          "type": "string",
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+          "type": "string",
+        },
+        "ref": {
+          "maxLength": 64,
+          "type": "string",
+        },
+        "source": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string",
+        },
+        "utm": {
+          "properties": {
+            "campaign": {
+              "maxLength": 200,
+              "type": "string",
+            },
+            "content": {
+              "maxLength": 200,
+              "type": "string",
+            },
+            "medium": {
+              "maxLength": 200,
+              "type": "string",
+            },
+            "source": {
+              "maxLength": 200,
+              "type": "string",
+            },
+            "term": {
+              "maxLength": 200,
+              "type": "string",
+            },
+          },
+          "type": "object",
+        },
+        "value_cents": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "kind",
+        "external_id",
+        "source",
+      ],
+      "type": "object",
+    },
+    "name": "conversions.record",
+    "rest": {
+      "method": "POST",
+      "path": "/conversions",
+    },
+    "scope": "write",
+    "title": "Report a conversion",
+    "tool": "record_conversion",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Accounts",
+    "description": "Asks Instagram now whether it accepts our sign-in and will send this account's comments and messages, and reports the last event that actually arrived. proven, unproven (never received anything since connecting) or broken, with the next step.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "accounts.health",
+    "rest": {
+      "method": "GET",
+      "path": "/accounts/{id}/health",
+    },
+    "scope": "read",
+    "title": "Is this account really connected?",
+    "tool": "check_connection",
+  },
+]
+`;

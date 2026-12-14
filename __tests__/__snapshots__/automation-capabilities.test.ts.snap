@@ -1,0 +1,1960 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`campaign capabilities > keep every name, tool, description, scope, route, flag and input schema 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Campaigns",
+    "description": "Every keyword campaign with its post, keywords, messages, on/off state and counts. Filter by account, by text in the name or keywords (q), or by active.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "active": {
+          "enum": [
+            "true",
+            "false",
+          ],
+          "type": "string",
+        },
+        "instagramAccountId": {
+          "description": "Only this account's campaigns",
+          "type": "string",
+        },
+        "q": {
+          "description": "Text to find in the name or keywords",
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "name": "automations.list",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/automations",
+    },
+    "scope": "read",
+    "title": "List campaigns",
+    "tool": "list_automations",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Campaigns",
+    "description": "One campaign with all its settings, counts and who last changed it (person or agent, with the reason).",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "description": "Campaign id from list_automations",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "automations.get",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/automations/{id}",
+    },
+    "scope": "read",
+    "title": "Read one campaign",
+    "tool": "get_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+    },
+    "area": "Campaigns",
+    "description": "Start a keyword campaign: when someone comments a keyword on the post (or any post), reply publicly and send them a DM. Tip: draft_automation turns one sentence into these fields.",
+    "entity": true,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "adIds": {
+          "items": {
+            "pattern": "^\\d{5,30}$",
+            "type": "string",
+          },
+          "maxItems": 20,
+          "type": "array",
+        },
+        "adTriggerEnabled": {
+          "type": "boolean",
+        },
+        "addTags": {
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "attachmentButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "properties": {
+                "key": {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": {
+                  "enum": [
+                    "tag",
+                    "field",
+                  ],
+                  "type": "string",
+                },
+                "value": {
+                  "maxLength": 200,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "type",
+                "key",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "conditionElseMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "dmAttachments": {
+          "default": [],
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "dmCards": {
+          "items": {
+            "properties": {
+              "buttonLabel": {
+                "maxLength": 20,
+                "type": "string",
+              },
+              "imageUrl": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "type": "string",
+                  },
+                  {
+                    "const": "",
+                    "type": "string",
+                  },
+                ],
+              },
+              "subtitle": {
+                "maxLength": 80,
+                "type": "string",
+              },
+              "title": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string",
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "type": "string",
+                  },
+                  {
+                    "const": "",
+                    "type": "string",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "title",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "dmMessage": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "dmMessageVariants": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string",
+          },
+          "maxItems": 4,
+          "type": "array",
+        },
+        "dmTriggerEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "followPromptButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followPromptMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followUpAttachments": {
+          "default": [],
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "followUpDelayMinutes": {
+          "default": 0,
+          "maximum": 1440,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "followUpEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "followUpMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followUpSteps": {
+          "default": [],
+          "items": {
+            "properties": {
+              "attachments": {
+                "items": {
+                  "properties": {
+                    "name": {
+                      "maxLength": 200,
+                      "type": "string",
+                    },
+                    "type": {
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "file",
+                      ],
+                      "type": "string",
+                    },
+                    "url": {
+                      "format": "uri",
+                      "maxLength": 2000,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "type",
+                    "url",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 5,
+                "type": "array",
+              },
+              "delayMinutes": {
+                "maximum": 1440,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "message": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "delayMinutes",
+              "message",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "followUpStopOnReply": {
+          "default": true,
+          "type": "boolean",
+        },
+        "freeClaimsCap": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "freeUntil": {
+          "anyOf": [
+            {},
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "httpStepField": {
+          "anyOf": [
+            {
+              "pattern": "^[\\w-]{0,40}$",
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "httpStepUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "pattern": "^https:\\/\\/.*",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "instagramAccountId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "isActive": {
+          "default": true,
+          "type": "boolean",
+        },
+        "keywords": {
+          "default": [],
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "leadCaptureEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "leadCapturePrompt": {
+          "anyOf": [
+            {
+              "maxLength": 640,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "leadCaptureType": {
+          "default": "email",
+          "enum": [
+            "email",
+            "phone",
+            "answer",
+          ],
+          "type": "string",
+        },
+        "linkButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "liveCommentsEnabled": {
+          "type": "boolean",
+        },
+        "matchAnyPost": {
+          "default": false,
+          "type": "boolean",
+        },
+        "matchAnyWord": {
+          "default": false,
+          "type": "boolean",
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+        },
+        "openingDmAttachments": {
+          "default": [],
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "openingDmButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "openingDmEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "openingDmMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "paidDmMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "pendingNextReel": {
+          "default": false,
+          "type": "boolean",
+        },
+        "postId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "postUrl": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "publicReplyEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "publicReplyMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "publicReplyMessages": {
+          "default": [],
+          "items": {
+            "maxLength": 1000,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "quickReplies": {
+          "default": [],
+          "items": {
+            "properties": {
+              "campaignId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string",
+              },
+              "reply": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+              },
+              "title": {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "title",
+              "reply",
+            ],
+            "type": "object",
+          },
+          "maxItems": 13,
+          "type": "array",
+        },
+        "quickReplyQuestion": {
+          "anyOf": [
+            {
+              "maxLength": 640,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "refKey": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "removeTags": {
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "requireFollow": {
+          "default": false,
+          "type": "boolean",
+        },
+        "rewindPending": {
+          "type": "boolean",
+        },
+        "secondaryButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "secondaryDestinationUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursEnd": {
+          "anyOf": [
+            {
+              "maximum": 24,
+              "minimum": 1,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursStart": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursTz": {
+          "anyOf": [
+            {
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "smartApprovalFirstN": {
+          "default": 10,
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "smartPublicReplyEnabled": {
+          "type": "boolean",
+        },
+        "smartRepliesEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "smartResourceDescription": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "storyMentionTriggerEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "storyReplyTriggerEnabled": {
+          "default": false,
+          "type": "boolean",
+        },
+        "trackedDestinationUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "utmCampaign": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[\\w.-]{1,60}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "utmContent": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[\\w.-]{1,60}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "wholeWordMatch": {
+          "default": true,
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "name",
+        "dmMessage",
+      ],
+      "type": "object",
+    },
+    "name": "automations.create",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/automations",
+    },
+    "scope": "write",
+    "title": "Create a campaign",
+    "tool": "create_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Campaigns",
+    "description": "Change any field of a campaign. Set isActive to pause or resume it.",
+    "entity": true,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "adIds": {
+          "items": {
+            "pattern": "^\\d{5,30}$",
+            "type": "string",
+          },
+          "maxItems": 20,
+          "type": "array",
+        },
+        "adTriggerEnabled": {
+          "type": "boolean",
+        },
+        "addTags": {
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "attachmentButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "properties": {
+                "key": {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": {
+                  "enum": [
+                    "tag",
+                    "field",
+                  ],
+                  "type": "string",
+                },
+                "value": {
+                  "maxLength": 200,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "type",
+                "key",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "conditionElseMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "dmAttachments": {
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "dmCards": {
+          "items": {
+            "properties": {
+              "buttonLabel": {
+                "maxLength": 20,
+                "type": "string",
+              },
+              "imageUrl": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "type": "string",
+                  },
+                  {
+                    "const": "",
+                    "type": "string",
+                  },
+                ],
+              },
+              "subtitle": {
+                "maxLength": 80,
+                "type": "string",
+              },
+              "title": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string",
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "type": "string",
+                  },
+                  {
+                    "const": "",
+                    "type": "string",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "title",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "dmMessage": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "dmMessageVariants": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string",
+          },
+          "maxItems": 4,
+          "type": "array",
+        },
+        "dmTriggerEnabled": {
+          "type": "boolean",
+        },
+        "followPromptButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followPromptMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followUpAttachments": {
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "followUpDelayMinutes": {
+          "maximum": 1440,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "followUpEnabled": {
+          "type": "boolean",
+        },
+        "followUpMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "followUpSteps": {
+          "items": {
+            "properties": {
+              "attachments": {
+                "items": {
+                  "properties": {
+                    "name": {
+                      "maxLength": 200,
+                      "type": "string",
+                    },
+                    "type": {
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "file",
+                      ],
+                      "type": "string",
+                    },
+                    "url": {
+                      "format": "uri",
+                      "maxLength": 2000,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "type",
+                    "url",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 5,
+                "type": "array",
+              },
+              "delayMinutes": {
+                "maximum": 1440,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "message": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "delayMinutes",
+              "message",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "followUpStopOnReply": {
+          "type": "boolean",
+        },
+        "freeClaimsCap": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "freeUntil": {
+          "anyOf": [
+            {},
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "goal": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "httpStepField": {
+          "anyOf": [
+            {
+              "pattern": "^[\\w-]{0,40}$",
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "httpStepUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "pattern": "^https:\\/\\/.*",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "isActive": {
+          "type": "boolean",
+        },
+        "keywords": {
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "leadCaptureEnabled": {
+          "type": "boolean",
+        },
+        "leadCapturePrompt": {
+          "anyOf": [
+            {
+              "maxLength": 640,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "leadCaptureType": {
+          "enum": [
+            "email",
+            "phone",
+            "answer",
+          ],
+          "type": "string",
+        },
+        "linkButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "liveCommentsEnabled": {
+          "type": "boolean",
+        },
+        "matchAnyPost": {
+          "type": "boolean",
+        },
+        "matchAnyWord": {
+          "type": "boolean",
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+        },
+        "openingDmAttachments": {
+          "items": {
+            "properties": {
+              "name": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "type": {
+                "enum": [
+                  "image",
+                  "video",
+                  "audio",
+                  "file",
+                ],
+                "type": "string",
+              },
+              "url": {
+                "format": "uri",
+                "maxLength": 2000,
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "url",
+            ],
+            "type": "object",
+          },
+          "maxItems": 5,
+          "type": "array",
+        },
+        "openingDmButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "openingDmEnabled": {
+          "type": "boolean",
+        },
+        "openingDmMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "paidDmMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "pendingNextReel": {
+          "type": "boolean",
+        },
+        "postId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "postUrl": {
+          "anyOf": [
+            {
+              "format": "uri",
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "publicReplyEnabled": {
+          "type": "boolean",
+        },
+        "publicReplyMessage": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "publicReplyMessages": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "quickReplies": {
+          "items": {
+            "properties": {
+              "campaignId": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string",
+              },
+              "reply": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+              },
+              "title": {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "title",
+              "reply",
+            ],
+            "type": "object",
+          },
+          "maxItems": 13,
+          "type": "array",
+        },
+        "quickReplyQuestion": {
+          "anyOf": [
+            {
+              "maxLength": 640,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "refKey": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "removeTags": {
+          "items": {
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "reportShareEnabled": {
+          "type": "boolean",
+        },
+        "requireFollow": {
+          "type": "boolean",
+        },
+        "rewindPending": {
+          "type": "boolean",
+        },
+        "secondaryButtonLabel": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "secondaryDestinationUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursEnd": {
+          "anyOf": [
+            {
+              "maximum": 24,
+              "minimum": 1,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursStart": {
+          "anyOf": [
+            {
+              "maximum": 23,
+              "minimum": 0,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "sendHoursTz": {
+          "anyOf": [
+            {
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "smartApprovalFirstN": {
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "smartPublicReplyEnabled": {
+          "type": "boolean",
+        },
+        "smartRepliesEnabled": {
+          "type": "boolean",
+        },
+        "smartResourceDescription": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "storyMentionTriggerEnabled": {
+          "type": "boolean",
+        },
+        "storyReplyTriggerEnabled": {
+          "type": "boolean",
+        },
+        "trackedDestinationUrl": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "uri",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "utmCampaign": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[\\w.-]{1,60}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "utmContent": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "pattern": "^[\\w.-]{1,60}$",
+                  "type": "string",
+                },
+                {
+                  "const": "",
+                  "type": "string",
+                },
+              ],
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "wholeWordMatch": {
+          "type": "boolean",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "automations.update",
+    "preview": false,
+    "rest": {
+      "method": "PATCH",
+      "path": "/automations/{id}",
+    },
+    "scope": "write",
+    "title": "Change a campaign",
+    "tool": "update_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Campaigns",
+    "description": "Moves a campaign to Recently deleted: it stops at once and can be restored for 30 days (restore_automation). Agents get a hold to confirm first.",
+    "entity": true,
+    "hold": true,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "description": "Campaign id from list_automations",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "automations.delete",
+    "preview": true,
+    "rest": {
+      "method": "DELETE",
+      "path": "/automations/{id}",
+    },
+    "scope": "write",
+    "title": "Delete a campaign",
+    "tool": "delete_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Campaigns",
+    "description": "Bring back a campaign from Recently deleted. It comes back paused; resume it with update_automation.",
+    "entity": true,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "description": "Campaign id from list_automations",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "automations.restore",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/automations/{id}/restore",
+    },
+    "scope": "write",
+    "title": "Restore a deleted campaign",
+    "tool": "restore_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Campaigns",
+    "description": "Campaigns deleted in the last 30 days, with when each will be purged.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {},
+      "type": "object",
+    },
+    "name": "automations.trash",
+    "preview": false,
+    "rest": {
+      "method": "GET",
+      "path": "/automations/deleted",
+    },
+    "scope": "read",
+    "title": "Recently deleted",
+    "tool": "list_deleted_automations",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+    },
+    "area": "Campaigns",
+    "description": "Turn one plain sentence (e.g. 'When someone comments GUIDE on my last reel, DM them the PDF link') into campaign fields. Saves nothing: pass the result to create_automation.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "description": {
+          "maxLength": 2000,
+          "minLength": 10,
+          "type": "string",
+        },
+      },
+      "required": [
+        "description",
+      ],
+      "type": "object",
+    },
+    "name": "automations.draft",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/automations/draft",
+    },
+    "scope": "read",
+    "title": "Draft a campaign from a sentence",
+    "tool": "draft_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+    },
+    "area": "Campaigns",
+    "description": "Create several campaigns at once from a ManyChat-style export.",
+    "entity": false,
+    "hold": undefined,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "campaigns": {
+          "items": {
+            "properties": {
+              "dmMessage": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+              },
+              "goal": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "isActive": {
+                "default": true,
+                "type": "boolean",
+              },
+              "keywords": {
+                "items": {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array",
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "maxLength": 100,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "postId": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "postUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "publicReplyMessage": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "trackedUrl": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "wholeWordMatch": {
+                "default": true,
+                "type": "boolean",
+              },
+            },
+            "required": [
+              "postId",
+              "keywords",
+              "dmMessage",
+            ],
+            "type": "object",
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array",
+        },
+        "instagramAccountId": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "instagramAccountId",
+        "campaigns",
+      ],
+      "type": "object",
+    },
+    "name": "automations.import",
+    "preview": false,
+    "rest": {
+      "method": "POST",
+      "path": "/automations/import",
+    },
+    "scope": "write",
+    "title": "Import campaigns",
+    "tool": "import_automations",
+  },
+]
+`;

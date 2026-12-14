@@ -1,0 +1,54 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`integrations handler > publishes the same input schema 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "botFields": {
+      "additionalProperties": {
+        "maxLength": 500,
+        "type": "string",
+      },
+      "propertyNames": {
+        "pattern": "^[\\w-]{1,40}$",
+        "type": "string",
+      },
+      "type": "object",
+    },
+    "hubspotToken": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sheetsServiceAccount": {
+      "anyOf": [
+        {
+          "maxLength": 10000,
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "sheetsSpreadsheetId": {
+      "anyOf": [
+        {
+          "pattern": "^[\\w-]{20,100}$",
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+  },
+  "type": "object",
+}
+`;

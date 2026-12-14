@@ -1,88 +1,101 @@
-import { NextRequest, NextResponse } from "next/server";
 import type Redis from "ioredis";
-import { getRedisConnection } from "@/lib/queue/client";
 import { getBaseUrl } from "@/lib/env";
+import { getRedisConnection } from "@/lib/queue/client";
 import { getCurrentWorkspaceContext } from "@/lib/workspace-access";
 import { CapabilityError, type Capability, type CapabilityContext } from "./core";
 import { bearerOf, contextFromKey } from "./keys";
 import { capabilities } from "./registry";
 import { runCapability, type RunOptions, type RunResult } from "./run";
 
-/** Fields any write accepts beside its own input. */
-export const META_FIELDS = ["reason", "dry_run", "idempotency_key"] as const;
+/**
+ * HTTP in and out of the capability layer. Two doors lead to the same
+ * capabilities: the app's own routes (signed-in person, sessionRoute) and
+ * /api/v1 (bearer key, handleV1). Both read a call the same way: query, then
+ * body, then path parameters, each overriding the one before, with the meta
+ * fields (reason, dry_run, idempotency_key) lifted out into run options.
+ */
 
+type Input = Record<string, unknown>;
+
+/** A capability's result as an HTTP response. */
 export function toResponse(result: RunResult): Response {
-  if (result.kind === "raw") {
-    return new NextResponse(result.body, {
-      status: result.status,
-      headers: {
-        "Content-Type": result.contentType,
-        ...(result.filename ? { "Content-Disposition": `attachment; filename="${result.filename}"` } : {}),
-      },
-    });
+  if (result.kind !== "raw") {
+    return Response.json(result.body, { status: result.status, headers: result.kind === "json" ? result.headers : undefined });
   }
-  return NextResponse.json(result.body, { status: result.status, headers: result.kind === "json" ? result.headers : undefined });
+  const headers: Record<string, string> = { "Content-Type": result.contentType };
+  if (result.filename) headers["Content-Disposition"] = `attachment; filename="${result.filename}"`;
+  return new Response(result.body, { status: result.status, headers });
 }
 
+/** Anything thrown while serving a call, as the response the caller should see. Unexpected errors are logged and hidden. */
 export function errorResponse(error: unknown): Response {
-  if (error instanceof CapabilityError) {
-    const headers: Record<string, string> = {};
-    if (error.code === "rate_limited" && typeof error.details?.retry_after === "number") {
-      headers["Retry-After"] = String(error.details.retry_after);
-    }
-    if (error.code === "unauthorized") {
-      headers["WWW-Authenticate"] = `Bearer resource_metadata="${getBaseUrl()}/.well-known/oauth-protected-resource"`;
-    }
-    return NextResponse.json(error.toBody(), { status: error.status, headers });
+  if (!(error instanceof CapabilityError)) {
+    console.error("[capabilities] unexpected error:", error);
+    return Response.json(new CapabilityError("internal", "Something failed on our side.").toBody(), { status: 500 });
   }
-  console.error("[capabilities] unexpected error:", error);
-  return NextResponse.json(new CapabilityError("internal", "Something failed on our side.").toBody(), { status: 500 });
+  const headers: Record<string, string> = {};
+  const retryAfter = error.details?.retry_after;
+  if (error.code === "rate_limited" && typeof retryAfter === "number") headers["Retry-After"] = String(retryAfter);
+  if (error.code === "unauthorized") {
+    // Tells an MCP client where to start signing in.
+    headers["WWW-Authenticate"] = `Bearer resource_metadata="${getBaseUrl()}/.well-known/oauth-protected-resource"`;
+  }
+  return Response.json(error.toBody(), { status: error.status, headers });
 }
 
-async function bodyOf(request: Request): Promise<Record<string, unknown>> {
+/** The request body as fields. GET and HEAD have none; form posts give their fields; a JSON value that isn't an object arrives as `body`. */
+async function readBody(request: Request): Promise<Input> {
   if (request.method === "GET" || request.method === "HEAD") return {};
-  const type = request.headers.get("content-type") ?? "";
-  if (type.includes("multipart/form-data")) {
+
+  if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await request.formData().catch(() => null);
     return form ? Object.fromEntries(form.entries()) : {};
   }
+
   const text = await request.text();
   if (!text.trim()) return {};
+  let value: unknown;
   try {
-    const parsed = JSON.parse(text);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : { body: parsed };
+    value = JSON.parse(text);
   } catch {
     throw new CapabilityError("invalid_input", "The request body is not valid JSON.");
   }
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Input) : { body: value };
 }
 
-function splitMeta(input: Record<string, unknown>, request: Request): { input: Record<string, unknown>; opts: RunOptions } {
-  const { reason, dry_run, idempotency_key, ...rest } = input;
-  const url = new URL(request.url);
+const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+/**
+ * Everything the call carries, split into the capability's own input and the
+ * run options. A header beats the same meta field in the body; an empty reason
+ * counts as none.
+ */
+async function readCall(request: Request, params: Record<string, string>): Promise<{ input: Input; opts: RunOptions }> {
+  const query = new URL(request.url).searchParams;
+  const { reason, dry_run, idempotency_key, ...input } = { ...Object.fromEntries(query), ...(await readBody(request)), ...params };
+  const header = (name: string) => request.headers.get(name);
   return {
-    input: rest,
+    input,
     opts: {
-      reason: (request.headers.get("x-slipnote-reason") ?? (typeof reason === "string" ? reason : null)) || null,
-      dryRun: dry_run === true || dry_run === "true" || url.searchParams.get("dry_run") === "true",
-      idempotencyKey:
-        request.headers.get("idempotency-key") ?? (typeof idempotency_key === "string" ? idempotency_key : null),
+      reason: (header("x-slipnote-reason") ?? textOrNull(reason)) || null,
+      dryRun: dry_run === true || dry_run === "true" || query.get("dry_run") === "true",
+      idempotencyKey: header("idempotency-key") ?? textOrNull(idempotency_key),
     },
   };
 }
 
 /**
- * The app's own routes. The UI keeps calling the URLs it always did; each one
- * is now this adapter over the same capability an agent calls.
+ * A route of the app's own, for the signed-in person. The UI keeps calling the
+ * URLs it always did, and each is this adapter over the capability an agent
+ * would call.
  */
 export function sessionRoute(name: string) {
-  return async (request: NextRequest, route?: { params?: Promise<Record<string, string>> }) => {
+  return async (request: Request, route?: { params?: Promise<Record<string, string>> }): Promise<Response> => {
     try {
       const workspace = await getCurrentWorkspaceContext();
       if (!workspace) throw new CapabilityError("unauthorized", "Unauthorized");
       const ctx: CapabilityContext = { ...workspace, actor: { kind: "person" } };
-      const params = (await route?.params) ?? {};
-      const query = Object.fromEntries(request.nextUrl.searchParams.entries());
-      const { input, opts } = splitMeta({ ...query, ...(await bodyOf(request)), ...params }, request);
+      const { input, opts } = await readCall(request, (await route?.params) ?? {});
       return toResponse(await runCapability(name, ctx, input, opts));
     } catch (error) {
       return errorResponse(error);
@@ -90,30 +103,33 @@ export function sessionRoute(name: string) {
   };
 }
 
-// One counter per key per minute in Redis, so every app replica shares the cap.
-const RATE_PER_MINUTE = 120;
-const RATE_SCRIPT = `
+const AGENT_CALLS_PER_MINUTE = 120;
+// One counter per key per minute, kept in Redis so every app replica shares the cap.
+const COUNT_THIS_MINUTE = `
 local n = redis.call("INCR", KEYS[1])
 if n == 1 then redis.call("EXPIRE", KEYS[1], 60) end
 return {n, redis.call("TTL", KEYS[1])}
 `;
-export async function checkAgentRate(keyId: string, redis: Pick<Redis, "eval"> = getRedisConnection()) {
-  let count: number, ttl: number;
+
+/** Count one call for this key; throws rate_limited past the cap, with the seconds until the minute resets. */
+export async function checkAgentRate(keyId: string, redis: Pick<Redis, "eval"> = getRedisConnection()): Promise<void> {
+  let calls: number;
+  let secondsLeft: number;
   try {
-    [count, ttl] = (await redis.eval(RATE_SCRIPT, 1, `rate:agent:${keyId}`)) as [number, number];
+    [calls, secondsLeft] = (await redis.eval(COUNT_THIS_MINUTE, 1, `rate:agent:${keyId}`)) as [number, number];
   } catch (error) {
-    // Fail open: a Redis outage should not take the API down too (the DM worker is already down then).
+    // Fail open: a Redis outage shouldn't take the API down as well (the DM worker is already down then).
     console.log("[agent-rate] Redis unavailable, not counting:", error instanceof Error ? error.message : error);
     return;
   }
-  if (count > RATE_PER_MINUTE) {
-    throw new CapabilityError("rate_limited", `More than ${RATE_PER_MINUTE} calls a minute with this key.`, {
-      retry_after: Math.max(1, ttl),
+  if (calls > AGENT_CALLS_PER_MINUTE) {
+    throw new CapabilityError("rate_limited", `More than ${AGENT_CALLS_PER_MINUTE} calls a minute with this key.`, {
+      retry_after: Math.max(1, secondsLeft),
     });
   }
 }
 
-/** Bearer key → agent context, rate-limited per key. */
+/** The context a bearer key acts in. Agent keys are rate-limited per key. */
 export async function agentContext(request: Request, client?: string | null): Promise<CapabilityContext> {
   const secret = bearerOf(request.headers.get("authorization"));
   if (!secret) throw new CapabilityError("unauthorized", "Send 'Authorization: Bearer <API key>'.");
@@ -122,40 +138,43 @@ export async function agentContext(request: Request, client?: string | null): Pr
   return ctx;
 }
 
-/** "/automations/{id}" matched against ["automations", "abc"] → { id: "abc" }. */
+/** Match a path template against URL segments: "/automations/{id}" and ["automations", "abc"] give { id: "abc" }. */
 export function matchPath(template: string, segments: string[]): Record<string, string> | null {
   const parts = template.split("/").filter(Boolean);
   if (parts.length !== segments.length) return null;
   const params: Record<string, string> = {};
-  for (let i = 0; i < parts.length; i++) {
-    const m = parts[i].match(/^\{(\w+)\}$/);
-    if (m) params[m[1]] = decodeURIComponent(segments[i]);
-    else if (parts[i] !== segments[i]) return null;
+  for (const [i, part] of parts.entries()) {
+    const name = /^\{(\w+)\}$/.exec(part)?.[1];
+    if (name) params[name] = decodeURIComponent(segments[i]);
+    else if (part !== segments[i]) return null;
   }
   return params;
 }
 
+const placeholders = (path: string) => path.split("{").length - 1;
+
+/** The capability serving this method and path. Fewer placeholders win, so /automations/deleted beats /automations/{id}. */
 export function findRoute(method: string, segments: string[]): { cap: Capability; params: Record<string, string> } | null {
-  // Literal paths win over templated ones (/automations/deleted before /automations/{id}).
-  const ranked = capabilities()
-    .filter((c) => c.rest.method === method)
-    .sort((a, b) => (a.rest.path.match(/\{/g)?.length ?? 0) - (b.rest.path.match(/\{/g)?.length ?? 0));
-  for (const cap of ranked) {
+  const candidates = capabilities()
+    .filter((cap) => cap.rest.method === method)
+    .sort((a, b) => placeholders(a.rest.path) - placeholders(b.rest.path));
+  for (const cap of candidates) {
     const params = matchPath(cap.rest.path, segments);
     if (params) return { cap, params };
   }
   return null;
 }
 
-/** /api/v1/<path>: the REST adapter for agents and scripts. */
-export async function handleV1(request: NextRequest, segments: string[]): Promise<Response> {
+/** /api/v1/<path>: the REST door for agents and scripts. An unknown path is refused before the key is checked. */
+export async function handleV1(request: Request, segments: string[]): Promise<Response> {
   try {
-    const found = findRoute(request.method, segments);
-    if (!found) throw new CapabilityError("not_found", `No route ${request.method} /api/v1/${segments.join("/")}. See /api/v1/openapi.json.`);
+    const route = findRoute(request.method, segments);
+    if (!route) {
+      throw new CapabilityError("not_found", `No route ${request.method} /api/v1/${segments.join("/")}. See /api/v1/openapi.json.`);
+    }
     const ctx = await agentContext(request);
-    const query = Object.fromEntries(request.nextUrl.searchParams.entries());
-    const { input, opts } = splitMeta({ ...query, ...(await bodyOf(request)), ...found.params }, request);
-    return toResponse(await runCapability(found.cap.name, ctx, input, opts));
+    const { input, opts } = await readCall(request, route.params);
+    return toResponse(await runCapability(route.cap.name, ctx, input, opts));
   } catch (error) {
     return errorResponse(error);
   }

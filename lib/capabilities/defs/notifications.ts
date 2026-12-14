@@ -1,33 +1,50 @@
-import { z } from "zod";
+import * as z from "zod";
 import { prisma } from "@/lib/db/client";
 import { NOTIFICATION_KINDS, isPushServiceUrl, pushToUsers, vapidPublicKey } from "@/lib/notify";
 import { CapabilityError, DESTRUCTIVE, READ, UPDATE, WRITE, defineCapability, entityById, json } from "../core";
 
 /**
- * Notifications are per person: the signed-in person, or for an agent the
- * person who made its key. An agent can read and change the same settings the
+ * Notifications belong to a person: the one signed in or, for an agent, the
+ * person who made its key. An agent reads and changes the same settings the
  * Settings page shows.
  */
-const DEFAULTS = { holds: true, failures: true, reconnect: true };
 
-async function preferences(userId: string) {
-  const row = await prisma.notificationPreference.findUnique({ where: { userId } });
-  return row ? { holds: row.holds, failures: row.failures, reconnect: row.reconnect } : DEFAULTS;
+type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+type Preferences = Record<NotificationKind, boolean>;
+
+/** Everything on until the person changes it. */
+const ALL_ON: Preferences = { holds: true, failures: true, reconnect: true };
+
+async function preferencesOf(userId: string): Promise<Preferences> {
+  const saved = await prisma.notificationPreference.findUnique({ where: { userId } });
+  if (!saved) return ALL_ON;
+  const { holds, failures, reconnect } = saved;
+  return { holds, failures, reconnect };
 }
 
+/** Each kind of notice as an optional switch: one left out keeps its value. */
+const preferenceChanges = z.object(
+  Object.fromEntries(NOTIFICATION_KINDS.map((kind) => [kind, z.boolean().optional()])) as Record<NotificationKind, z.ZodOptional<z.ZodBoolean>>
+);
+
+const deviceLabel = z.string().trim().max(80).optional();
+
+/** A browser's Web Push subscription, or the Slipnote app's FCM token. */
 const device = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("web"),
     endpoint: z.string().url().refine(isPushServiceUrl, "Not a browser push service URL"),
     keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
-    label: z.string().trim().max(80).optional(),
+    label: deviceLabel,
   }),
   z.object({
     kind: z.literal("fcm"),
     endpoint: z.string().min(20).max(4096).describe("The device's FCM registration token"),
-    label: z.string().trim().max(80).optional(),
+    label: deviceLabel,
   }),
 ]);
+
+const noDevice = () => new CapabilityError("not_found", "No device with that id");
 
 export const notificationCapabilities = [
   defineCapability({
@@ -41,7 +58,7 @@ export const notificationCapabilities = [
     rest: { method: "GET", path: "/notifications/preferences" },
     input: z.object({}),
     annotations: READ,
-    handler: async (ctx) => json({ success: true, data: { ...(await preferences(ctx.userId)), vapid_public_key: vapidPublicKey() } }),
+    handler: async (ctx) => json({ success: true, data: { ...(await preferencesOf(ctx.userId)), vapid_public_key: vapidPublicKey() } }),
   }),
   defineCapability({
     name: "notifications.set_preferences",
@@ -51,12 +68,17 @@ export const notificationCapabilities = [
     description: "Switch holds, failures or reconnect notices on or off for your devices. Fields you leave out keep their value.",
     scope: "write",
     rest: { method: "PATCH", path: "/notifications/preferences" },
-    input: z.object(Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, z.boolean().optional()])) as Record<(typeof NOTIFICATION_KINDS)[number], z.ZodOptional<z.ZodBoolean>>),
+    input: preferenceChanges,
     annotations: UPDATE,
-    handler: async (ctx, input) => {
-      const next = { ...(await preferences(ctx.userId)), ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };
-      await prisma.notificationPreference.upsert({ where: { userId: ctx.userId }, create: { userId: ctx.userId, ...next }, update: next });
-      return json({ success: true, data: next });
+    handler: async (ctx, changes) => {
+      const sent = Object.entries(changes).filter(([, on]) => on !== undefined);
+      const preferences = { ...(await preferencesOf(ctx.userId)), ...Object.fromEntries(sent) };
+      await prisma.notificationPreference.upsert({
+        where: { userId: ctx.userId },
+        create: { userId: ctx.userId, ...preferences },
+        update: preferences,
+      });
+      return json({ success: true, data: preferences });
     },
   }),
   defineCapability({
@@ -70,12 +92,12 @@ export const notificationCapabilities = [
     input: z.object({}),
     annotations: READ,
     handler: async (ctx) => {
-      const rows = await prisma.pushSubscription.findMany({
+      const devices = await prisma.pushSubscription.findMany({
         where: { userId: ctx.userId },
         select: { id: true, kind: true, label: true, createdAt: true, lastUsedAt: true },
         orderBy: { createdAt: "desc" },
       });
-      return json({ success: true, data: rows });
+      return json({ success: true, data: devices });
     },
   }),
   defineCapability({
@@ -91,20 +113,15 @@ export const notificationCapabilities = [
     annotations: { ...UPDATE },
     entity: entityById("push_subscription"),
     handler: async (ctx, input) => {
-      const data = {
-        userId: ctx.userId,
-        kind: input.kind,
-        label: input.label ?? null,
-        p256dh: input.kind === "web" ? input.keys.p256dh : null,
-        auth: input.kind === "web" ? input.keys.auth : null,
-      };
-      const row = await prisma.pushSubscription.upsert({
+      const web = input.kind === "web" ? input.keys : null;
+      const fields = { userId: ctx.userId, kind: input.kind, label: input.label ?? null, p256dh: web?.p256dh ?? null, auth: web?.auth ?? null };
+      const saved = await prisma.pushSubscription.upsert({
         where: { endpoint: input.endpoint },
-        create: { ...data, endpoint: input.endpoint },
-        update: data,
+        create: { ...fields, endpoint: input.endpoint },
+        update: fields,
         select: { id: true, kind: true, label: true, createdAt: true },
       });
-      return json({ success: true, data: row }, { status: 201 });
+      return json({ success: true, data: saved }, { status: 201 });
     },
   }),
   defineCapability({
@@ -119,18 +136,18 @@ export const notificationCapabilities = [
     annotations: DESTRUCTIVE,
     hold: true,
     entity: entityById("push_subscription"),
-    preview: async (ctx, input) => {
-      const row = await prisma.pushSubscription.findFirst({
-        where: { id: input.id, userId: ctx.userId },
+    preview: async (ctx, { id }) => {
+      const found = await prisma.pushSubscription.findFirst({
+        where: { id, userId: ctx.userId },
         select: { id: true, kind: true, label: true, lastUsedAt: true },
       });
-      if (!row) throw new CapabilityError("not_found", "No device with that id");
-      return { action: "Stop notifications on this device", device: row };
+      if (!found) throw noDevice();
+      return { action: "Stop notifications on this device", device: found };
     },
-    handler: async (ctx, input) => {
-      const done = await prisma.pushSubscription.deleteMany({ where: { id: input.id, userId: ctx.userId } });
-      if (done.count === 0) throw new CapabilityError("not_found", "No device with that id");
-      return json({ success: true, data: { id: input.id, removed: true } });
+    handler: async (ctx, { id }) => {
+      const removed = await prisma.pushSubscription.deleteMany({ where: { id, userId: ctx.userId } });
+      if (removed.count === 0) throw noDevice();
+      return json({ success: true, data: { id, removed: true } });
     },
   }),
   defineCapability({
@@ -144,13 +161,13 @@ export const notificationCapabilities = [
     input: z.object({}),
     annotations: WRITE,
     handler: async (ctx) => {
-      const result = await pushToUsers([ctx.userId], {
+      const delivery = await pushToUsers([ctx.userId], {
         title: "Slipnote notifications are on",
         body: "This is what a notice from Slipnote looks like on this device.",
         url: "/settings/notifications",
         tag: "test",
       });
-      return json({ success: true, data: result });
+      return json({ success: true, data: delivery });
     },
   }),
 ];

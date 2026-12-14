@@ -1,42 +1,43 @@
-import { fuzzyKeywordMatch } from "./fuzzy";
-import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import type { SmartDecision } from "./decide";
+import { fuzzyKeywordMatch } from "./fuzzy";
+import { matchKeywords } from "../utils/keyword-matcher";
 
 /**
- * One campaign answers a comment (the Director, 12 Dec 2026): every campaign on
- * an account used to answer the same comment, so "START TOOLS BUILD" got three
- * replies and any comment with "build" in it also got BUILD's DM.
+ * One comment gets one answer, from one campaign (the Director, 12 Dec 2026).
+ * Before, every campaign on the account answered on its own, so "START TOOLS
+ * BUILD" drew three replies, and any comment containing "build" also drew
+ * BUILD's DM. These rules pick the single campaign that answers.
  */
 
-type Matchable = { keywords: string[]; matchAnyWord: boolean; wholeWordMatch: boolean; smartRepliesEnabled: boolean };
+/** The keyword settings of a campaign that decide whether, and where, a comment hits it. */
+type KeywordRules = { keywords: string[]; matchAnyWord: boolean; wholeWordMatch: boolean; smartRepliesEnabled: boolean };
 
-const LAST = Number.MAX_SAFE_INTEGER;
+/** "Any word" campaigns take every comment, so they rank behind every real keyword hit. */
+const ANY_WORD = Number.MAX_SAFE_INTEGER;
+/** A plain-match hit whose word position the typo matcher can't give: after placed hits, before "any word". */
+const UNPLACED = ANY_WORD - 1;
 
 /**
- * Where the campaign's keyword first appears in the comment (word position), or
- * null when the comment carries no keyword the campaign would act on. Smart
- * campaigns count typos within the fuzzy rule; plain ones count what
- * matchKeywords accepts. "Any word" campaigns match last.
+ * The word position where the campaign's keyword first appears in the comment,
+ * or null when the campaign wouldn't act on it. Smart campaigns accept typos
+ * (the fuzzy rule decides); plain ones accept exactly what matchKeywords does,
+ * placed by the fuzzy matcher when it can.
  */
-export function keywordHitAt(text: string, c: Matchable): number | null {
-  if (c.matchAnyWord) return LAST;
-  const fuzzy = fuzzyKeywordMatch(text, c.keywords);
-  if (c.smartRepliesEnabled) return fuzzy.matched ? fuzzy.index : null;
-  if (!matchKeywords(text, c.keywords, c.wholeWordMatch).matched) return null;
-  return fuzzy.matched ? fuzzy.index : LAST - 1;
+export function keywordHitAt(text: string, campaign: KeywordRules): number | null {
+  if (campaign.matchAnyWord) return ANY_WORD;
+  const typoTolerant = fuzzyKeywordMatch(text, campaign.keywords);
+  if (campaign.smartRepliesEnabled) return typoTolerant.matched ? typoTolerant.index : null;
+  if (!matchKeywords(text, campaign.keywords, campaign.wholeWordMatch).matched) return null;
+  return typoTolerant.matched ? typoTolerant.index : UNPLACED;
 }
 
-/** The campaign whose keyword appears earliest; campaign order breaks ties. -1 when none hit. */
+/** Which campaign answers by keyword: the earliest hit in the comment, the first campaign on a tie; -1 when none hit. */
 export function earliestHit(hits: (number | null)[]): number {
-  let win = -1;
-  hits.forEach((at, i) => {
-    if (at !== null && (win === -1 || at < (hits[win] as number))) win = i;
-  });
-  return win;
+  return lowestScore(hits, (at) => at);
 }
 
-// Asking for the resource beats a question, a question beats chat.
-const RANK: Record<SmartDecision["category"], number> = {
+/** How strongly each reading of a comment calls for an answer: asking for the resource first, then a question, then chat. */
+const URGENCY: Record<SmartDecision["category"], number> = {
   keyword_only: 0,
   keyword_in_sentence: 0,
   gaming: 0,
@@ -46,12 +47,22 @@ const RANK: Record<SmartDecision["category"], number> = {
   abusive: 9,
 };
 
-/** No keyword in the comment: the model's classification picks one campaign; campaign order breaks ties. -1 when none acts. */
-export function bestSmart(decisions: (Pick<SmartDecision, "category" | "ignore"> | null)[]): number {
-  let win = -1;
-  decisions.forEach((d, i) => {
-    if (!d || d.ignore) return;
-    if (win === -1 || RANK[d.category] < RANK[decisions[win]!.category]) win = i;
+/**
+ * Which campaign answers a comment with no keyword in it: the one whose reading
+ * calls most for an answer, the first campaign on a tie. A reading the model
+ * said to ignore, or no reading at all, never answers; -1 when none does.
+ */
+export function bestSmart(readings: (Pick<SmartDecision, "category" | "ignore"> | null)[]): number {
+  return lowestScore(readings, (reading) => (reading && !reading.ignore ? URGENCY[reading.category] : null));
+}
+
+/** The index of the lowest score, the earlier one on a tie; -1 when every score is null. */
+function lowestScore<T>(items: T[], score: (item: T) => number | null): number {
+  let winner = -1;
+  let best = Infinity;
+  items.forEach((item, index) => {
+    const value = score(item);
+    if (value !== null && value < best) [winner, best] = [index, value];
   });
-  return win;
+  return winner;
 }

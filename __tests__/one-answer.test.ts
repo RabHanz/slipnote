@@ -30,4 +30,28 @@ describe("one campaign answers a comment", () => {
     expect(bestSmart([q, q])).toBe(0);
     expect(bestSmart([{ category: "spam", ignore: true }, null])).toBe(-1);
   });
+
+  it("an any-word campaign matches last; a plain match the typo rule can't place comes just before it", () => {
+    const anyWord = { ...campaign("START"), matchAnyWord: true };
+    expect(keywordHitAt("nothing to do with it", anyWord)).toBe(Number.MAX_SAFE_INTEGER);
+    const substring = { ...campaign("BUILD", false), wholeWordMatch: false };
+    expect(keywordHitAt("rebuilding", substring)).toBe(Number.MAX_SAFE_INTEGER - 1);
+    expect(earliestHit([Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 4])).toBe(2);
+    expect(earliestHit([Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1])).toBe(1);
+  });
+
+  it("ties on position go to campaign order; position 0 is a real hit", () => {
+    expect(earliestHit([null, 2, 2, 0, 0])).toBe(3);
+    expect(earliestHit([0])).toBe(0);
+  });
+
+  it("ranks asking over a question over chat, and spam or abuse that isn't ignored last", () => {
+    const d = (category: "keyword_only" | "gaming" | "question" | "chat" | "spam" | "abusive", ignore = false) => ({ category, ignore });
+    expect(bestSmart([d("spam"), d("chat"), d("question")])).toBe(2);
+    expect(bestSmart([d("abusive"), d("spam")])).toBe(0);
+    expect(bestSmart([d("chat"), d("gaming")])).toBe(1);
+    expect(bestSmart([d("keyword_only"), d("gaming")])).toBe(0);
+    expect(bestSmart([d("keyword_only", true), d("chat")])).toBe(1);
+    expect(bestSmart([])).toBe(-1);
+  });
 });

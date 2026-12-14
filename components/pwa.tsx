@@ -1,140 +1,161 @@
 "use client";
 
 /**
- * The installable-app layer, client side: registers the service worker and
- * offers a reload when a new one is waiting; catches the browser's install
- * prompt; signs this device up for notifications (Web Push in a browser, FCM in
- * the native app); and opens a notification's link when it is tapped in the app.
+ * The installable-app layer, in the browser: it registers the service worker
+ * and offers a reload when a new version is waiting, holds on to the browser's
+ * install prompt, signs this device up for notifications (Web Push in a
+ * browser, FCM in the native app), and opens a tapped notification's page in
+ * the app.
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
+import { postJson } from "@/lib/post-json";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+/** The root layout's inline script parks the install event here, even if it fires before React starts. */
+type WithParkedPrompt = { __slipnoteInstall?: InstallEvent };
 
-// A tiny store so the install button anywhere in the app sees the one captured prompt.
-let deferred: InstallEvent | null = null;
-const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
+const DISMISSED_KEY = "slipnote:install-dismissed";
+
+// The captured install prompt, kept in one place so every install button sees the same one.
+let installPrompt: InstallEvent | null = null;
+const promptWatchers = new Set<() => void>();
+const announcePrompt = () => promptWatchers.forEach((notify) => notify());
+const watchPrompt = (notify: () => void) => {
+  promptWatchers.add(notify);
+  return () => promptWatchers.delete(notify);
 };
 
 export const isNative = () => Capacitor.isNativePlatform();
 
+/** A function that shows the browser's install prompt, or null when the browser hasn't offered one. */
 export function useInstallPrompt() {
-  const event = useSyncExternalStore(subscribe, () => deferred, () => null);
-  return event
-    ? async () => {
-        await event.prompt();
-        await event.userChoice;
-        delete (window as { __slipnoteInstall?: InstallEvent }).__slipnoteInstall;
-        deferred = null;
-        emit();
-      }
-    : null;
+  const prompt = useSyncExternalStore(watchPrompt, () => installPrompt, () => null);
+  if (!prompt) return null;
+  return async () => {
+    await prompt.prompt();
+    await prompt.userChoice;
+    // A prompt can be shown only once.
+    delete (window as WithParkedPrompt).__slipnoteInstall;
+    installPrompt = null;
+    announcePrompt();
+  };
 }
 
-function standalone() {
+/** Running from the home screen rather than in a browser tab. */
+function isInstalled() {
   return window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 }
 
-function urlBase64ToUint8Array(base64: string) {
-  const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+const isIphone = () => /iPhone|iPad/.test(navigator.userAgent);
+
+/** A VAPID public key (base64url) as the bytes PushManager wants. */
+function keyBytes(base64url: string) {
+  const base64 = base64url.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 }
 
-async function saveDevice(body: unknown) {
-  const res = await fetch("/api/notifications/devices", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const p = await res.json().catch(() => null);
-  if (!p?.success) throw new Error(p?.error ?? "Could not save this device");
-}
-
+/** How the device shows in Settings: "Chrome on Android", "Slipnote app on Android". */
 function deviceLabel() {
   const ua = navigator.userAgent;
-  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Linux";
-  const app = isNative() ? "Slipnote app" : /Edg\//.test(ua) ? "Edge" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : "Safari";
-  return `${app} on ${os}`;
+  const system = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Linux";
+  // Edge says Chrome too, and Chrome says Safari, so the most specific name is tried first.
+  const client = isNative() ? "Slipnote app" : /Edg\//.test(ua) ? "Edge" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : "Safari";
+  return `${client} on ${system}`;
 }
 
-/** Ask for permission and register this device. Returns a sentence for the UI. */
-export async function enableNotificationsHere(vapidKey: string | null): Promise<string> {
-  if (isNative()) {
-    const perm = await PushNotifications.requestPermissions();
-    if (perm.receive !== "granted") return "Notifications are off for Slipnote in this phone's settings.";
-    const token = new Promise<string>((resolve, reject) => {
-      void PushNotifications.addListener("registration", (t) => resolve(t.value));
-      void PushNotifications.addListener("registrationError", (e) => reject(new Error(e.error)));
-    });
-    await PushNotifications.register();
-    await saveDevice({ kind: "fcm", endpoint: await token, label: deviceLabel() });
-    return "This phone will get notifications.";
-  }
+async function saveDevice(device: Record<string, unknown>) {
+  const reply = await postJson("/api/notifications/devices", { ...device, label: deviceLabel() });
+  if (!reply?.success) throw new Error(reply?.error ?? "Could not save this device");
+}
+
+/** The native app: ask the phone, then save the FCM token it hands back. */
+async function enableInApp(): Promise<string> {
+  const permission = await PushNotifications.requestPermissions();
+  if (permission.receive !== "granted") return "Notifications are off for Slipnote in this phone's settings.";
+  // Listen before registering: the token arrives through these events.
+  const token = new Promise<string>((resolve, reject) => {
+    void PushNotifications.addListener("registration", ({ value }) => resolve(value));
+    void PushNotifications.addListener("registrationError", ({ error }) => reject(new Error(error)));
+  });
+  await PushNotifications.register();
+  await saveDevice({ kind: "fcm", endpoint: await token });
+  return "This phone will get notifications.";
+}
+
+/** A browser: ask the person, subscribe with the server's key (or reuse the subscription it has), then save it. */
+async function enableInBrowser(vapidKey: string | null): Promise<string> {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    return /iPhone|iPad/.test(navigator.userAgent) && !standalone()
+    return isIphone() && !isInstalled()
       ? "On iPhone, add Slipnote to your Home Screen first, then turn notifications on from there."
       : "This browser can't show notifications.";
   }
   if (!vapidKey) return "Notifications aren't set up on this server yet (no VAPID key).";
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") return "Notifications are blocked for this site. Allow them in the browser's site settings.";
-  const reg = await navigator.serviceWorker.ready;
-  const sub =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidKey) }));
-  const json = sub.toJSON();
-  await saveDevice({ kind: "web", endpoint: json.endpoint, keys: json.keys, label: deviceLabel() });
+  if ((await Notification.requestPermission()) !== "granted") {
+    return "Notifications are blocked for this site. Allow them in the browser's site settings.";
+  }
+  const { pushManager } = await navigator.serviceWorker.ready;
+  const subscription =
+    (await pushManager.getSubscription()) ?? (await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapidKey) }));
+  const { endpoint, keys } = subscription.toJSON();
+  await saveDevice({ kind: "web", endpoint, keys });
   return "This browser will get notifications.";
 }
 
-/** Mounted once in the root layout. */
+/** Ask for permission and register this device. Returns a sentence for the UI; throws when the device can't be saved. */
+export async function enableNotificationsHere(vapidKey: string | null): Promise<string> {
+  return isNative() ? enableInApp() : enableInBrowser(vapidKey);
+}
+
+/** Calls onReady with a new service worker once it is installed and waiting to take over from the running one. */
+function watchForUpdate(registration: ServiceWorkerRegistration, onReady: (worker: ServiceWorker) => void) {
+  const watch = (worker: ServiceWorker | null) => {
+    if (!worker) return;
+    // With no controller this is the first install, not an update: nothing to reload.
+    const check = () => worker.state === "installed" && navigator.serviceWorker.controller && onReady(worker);
+    check();
+    worker.addEventListener("statechange", check);
+  };
+  watch(registration.waiting ?? registration.installing);
+  registration.addEventListener("updatefound", () => watch(registration.installing));
+  // Look for a new version when the app comes back to the front.
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void registration.update());
+}
+
+/** Mounted once, in the root layout. */
 export function PwaRuntime() {
-  const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
 
   useEffect(() => {
-    // The inline script in the root layout catches beforeinstallprompt, even when it fires before hydration.
-    const onPrompt = () => {
-      deferred = (window as { __slipnoteInstall?: InstallEvent }).__slipnoteInstall ?? null;
-      emit();
+    const takeParkedPrompt = () => {
+      installPrompt = (window as WithParkedPrompt).__slipnoteInstall ?? null;
+      announcePrompt();
     };
-    onPrompt();
-    window.addEventListener("slipnote-install", onPrompt);
+    takeParkedPrompt();
+    window.addEventListener("slipnote-install", takeParkedPrompt);
 
     if (isNative()) {
-      // A tapped notification carries the page to open.
-      void PushNotifications.addListener("pushNotificationActionPerformed", (a) => {
-        const url = (a.notification.data as { url?: string } | undefined)?.url;
+      // A tapped notification carries the page to open; only our own pages are opened.
+      void PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => {
+        const url = (notification.data as { url?: string } | undefined)?.url;
         if (url?.startsWith("/")) window.location.assign(url);
       });
     } else if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((reg) => {
-        const watch = (w: ServiceWorker | null) => {
-          if (!w) return;
-          const check = () => w.state === "installed" && navigator.serviceWorker.controller && setWaiting(w);
-          check();
-          w.addEventListener("statechange", check);
-        };
-        watch(reg.waiting ?? reg.installing);
-        reg.addEventListener("updatefound", () => watch(reg.installing));
-        // Look for a new version when the app comes back to the front.
-        document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void reg.update());
-      });
+      void navigator.serviceWorker.register("/sw.js", { scope: "/" }).then((registration) => watchForUpdate(registration, setWaitingWorker));
+      // The new worker took over after Reload: load the page again, once.
       let reloading = false;
       navigator.serviceWorker.addEventListener("controllerchange", () => {
         if (!reloading) window.location.reload();
         reloading = true;
       });
     }
-    return () => window.removeEventListener("slipnote-install", onPrompt);
+    return () => window.removeEventListener("slipnote-install", takeParkedPrompt);
   }, []);
 
-  if (!waiting) return null;
+  if (!waitingWorker) return null;
   return (
     <div
       role="status"
@@ -144,7 +165,7 @@ export function PwaRuntime() {
       <button
         type="button"
         className="rounded bg-foreground px-3 py-1.5 text-sm font-semibold text-background"
-        onClick={() => waiting.postMessage({ type: "SKIP_WAITING" })}
+        onClick={() => waitingWorker.postMessage({ type: "SKIP_WAITING" })}
       >
         Reload
       </button>
@@ -152,41 +173,51 @@ export function PwaRuntime() {
   );
 }
 
-/** "Install Slipnote": the browser's prompt where there is one, the Share-menu steps on iPhone. */
+/** Storage can be off (private modes); then the card simply isn't remembered. */
+function wasDismissed() {
+  try {
+    return window.localStorage.getItem(DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function rememberDismissed() {
+  try {
+    window.localStorage.setItem(DISMISSED_KEY, "1");
+  } catch {}
+}
+
+/** Safari on iPhone, the one browser there that can add to the home screen. */
+const isIphoneSafari = () => isIphone() && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS/.test(navigator.userAgent);
+
+/** "Install Slipnote": the browser's own prompt where there is one, the Share-menu steps on iPhone. */
 export function InstallCard() {
   const install = useInstallPrompt();
-  const [state, setState] = useState<"hidden" | "prompt" | "ios">("hidden");
+  const [offer, setOffer] = useState<"hidden" | "prompt" | "ios">("hidden");
 
   useEffect(() => {
-    let dismissed = false;
-    try {
-      dismissed = window.localStorage.getItem("slipnote:install-dismissed") === "1";
-    } catch {}
-    if (dismissed || isNative() || standalone()) return;
-    const ios = /iPhone|iPad/.test(navigator.userAgent) && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS/.test(navigator.userAgent);
+    if (wasDismissed() || isNative() || isInstalled()) return;
     /* eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser once after mount */
-    setState(install ? "prompt" : ios ? "ios" : "hidden");
+    setOffer(install ? "prompt" : isIphoneSafari() ? "ios" : "hidden");
   }, [install]);
 
-  if (state === "hidden") return null;
+  if (offer === "hidden") return null;
   const dismiss = () => {
-    try {
-      window.localStorage.setItem("slipnote:install-dismissed", "1");
-    } catch {}
-    setState("hidden");
+    rememberDismissed();
+    setOffer("hidden");
   };
   return (
     <aside className="panel flex flex-col gap-3 rounded p-4 sm:flex-row sm:items-center">
       <div className="flex-1">
         <p className="text-sm font-semibold">Put Slipnote on your home screen</p>
         <p className="text-xs text-muted">
-          {state === "ios"
+          {offer === "ios"
             ? "Tap Share in Safari, then Add to Home Screen. It opens full screen and can notify you when something needs you."
             : "It opens in its own window and can notify you when an agent is waiting on you or a reply fails."}
         </p>
       </div>
       <div className="flex gap-2">
-        {state === "prompt" && install && (
+        {offer === "prompt" && install && (
           <button type="button" className="rounded bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover" onClick={() => void install()}>
             Install
           </button>

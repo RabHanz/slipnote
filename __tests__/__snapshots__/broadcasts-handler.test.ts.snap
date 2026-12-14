@@ -1,0 +1,78 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`broadcasts POST > publishes the same input schema 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "attachments": {
+      "default": [],
+      "items": {
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "type": "string",
+          },
+          "type": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file",
+            ],
+            "type": "string",
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2000,
+            "type": "string",
+          },
+        },
+        "required": [
+          "type",
+          "url",
+        ],
+        "type": "object",
+      },
+      "maxItems": 5,
+      "type": "array",
+    },
+    "instagramAccountId": {
+      "minLength": 1,
+      "type": "string",
+    },
+    "message": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "type": "string",
+    },
+    "scheduledAt": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "tag": {
+      "anyOf": [
+        {
+          "maxLength": 50,
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+  },
+  "required": [
+    "instagramAccountId",
+    "message",
+  ],
+  "type": "object",
+}
+`;

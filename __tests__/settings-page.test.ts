@@ -236,3 +236,55 @@ describe("settings page", () => {
     expect(m.reloads).toBe(1);
   });
 });
+
+describe("settings page: failures", () => {
+  it("shows the accounts when the team can't load, and the team when the stats can't", async () => {
+    m.answers.members = new Error("offline");
+    const page = await render();
+    expect(page.html).toContain("@brand");
+    expect(page.find((n) => n.tag === "form")).toEqual([]);
+    m.answers.members = ok(team);
+    m.answers.stats = new Error("offline");
+    const other = await render();
+    expect(other.html).toContain("Owner Name");
+    expect(other.html).toContain("Not connected");
+  });
+
+  it("frees the Invite button and says so when the invite request fails", async () => {
+    m.answers.invite = new Error("offline");
+    const page = await render();
+    await page.change(page.one((n) => n.tag === "input", "email"), "pat@x.test");
+    await page.submit(page.one((n) => n.tag === "form", "invite form"));
+    expect(page.html).toContain(">Could not invite member<");
+    expect(page.byText("button", "Invite").props.disabled).toBe(false);
+  });
+
+  it("shows members the invite links but not Revoke, which the server would refuse", async () => {
+    m.answers.members = ok({ ...team, currentUserRole: "MEMBER" });
+    const page = await render();
+    expect(page.html).toContain("https://app.test/invite/abc");
+    expect(page.find((n) => n.tag === "button" && text(n) === "Revoke")).toEqual([]);
+  });
+
+  it("frees Revoke when the request fails", async () => {
+    m.answers.revoke = new Error("offline");
+    const page = await render();
+    await page.click(page.byText("button", "Revoke"));
+    expect(page.byText("button", "Revoke").props.disabled).toBe(false);
+  });
+
+  it("frees Refresh connection and says Instagram didn't answer when offline", async () => {
+    m.answers.resubscribe = new Error("offline");
+    const page = await render();
+    await page.click(buttons(page, "Refresh connection")[0]);
+    expect(m.alerts).toEqual(["Instagram did not answer. Try again in a minute."]);
+    expect(buttons(page, "Refresh connection")).toHaveLength(2);
+  });
+
+  it("reloads after Disconnect even when the request fails, so the page shows the truth", async () => {
+    m.answers.disconnect = new Error("offline");
+    const page = await render();
+    await page.click(buttons(page, "Disconnect")[0]);
+    expect(m.reloads).toBe(1);
+  });
+});

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// The picker's state, seeded in the order the component declares it.
+// The picker's state, seeded in the order it is declared: the library, the shared-post match, then the grid's search, hover and batch limit.
 const { seeded } = vi.hoisted(() => ({ seeded: [] as unknown[] }));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -13,6 +13,7 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import PostPicker from "../components/post-picker";
+import { findSharedPost, postLibraryCacheKey, postLibraryUrl, postThumb, searchPosts } from "../lib/posts/library";
 
 type Post = { id: string; caption?: string; media_type: string; media_url?: string; thumbnail_url?: string; permalink?: string; timestamp: string };
 
@@ -38,16 +39,15 @@ interface Seed {
 
 function render(seed: Seed, props: Partial<Parameters<typeof PostPicker>[0]> = {}) {
   seeded.length = 0;
-  seeded.push(
-    seed.posts ?? [],
-    seed.loading ?? false,
-    seed.error ?? null,
-    seed.query ?? "",
-    seed.hovered ?? null,
-    seed.shown ?? 60,
-    seed.preselect ?? "done"
-  );
-  return renderToStaticMarkup(createElement(PostPicker, { selectedPostId: null, onSelect: () => {}, ...props }));
+  const library = seed.loading
+    ? { status: "loading" }
+    : seed.error
+      ? { status: "error", message: seed.error }
+      : { status: "ready", posts: seed.posts ?? [] };
+  seeded.push(library, seed.preselect ?? "done", seed.query ?? "", seed.hovered ?? null, seed.shown ?? 60);
+  const html = renderToStaticMarkup(createElement(PostPicker, { selectedPostId: null, onSelect: () => {}, ...props }));
+  // Whitespace inside a class list means nothing to the browser.
+  return html.replace(/class="([^"]*)"/g, (_, list: string) => `class="${list.trim().split(/\s+/).join(" ")}"`);
 }
 
 beforeEach(() => {
@@ -108,5 +108,33 @@ describe("post picker", () => {
     const html = render({ posts: [post(1)], preselect: "missing" }, { preselectUrl: "https://ig.test/p/NOPE/" });
     expect(html).toContain('role="status"');
     expect(html).toContain("The post you shared isn&#x27;t on this account.");
+  });
+});
+
+describe("post library rules", () => {
+  it("asks for the whole library, per account, and caches per account", () => {
+    expect(postLibraryUrl("acct1")).toBe("/api/instagram/posts?instagramAccountId=acct1&all=true");
+    expect(postLibraryUrl(null)).toBe("/api/instagram/posts?all=true");
+    expect(postLibraryCacheKey("acct1")).toBe("ig-posts:acct1");
+    expect(postLibraryCacheKey(undefined)).toBe("ig-posts:default");
+  });
+
+  it("searches captions without case or surrounding spaces", () => {
+    const posts = [post(1, { caption: "Fridge SHEET" }), post(2, { caption: undefined }), post(3, { caption: "soup" })];
+    expect(searchPosts(posts, "  sheet ").map((p) => p.id)).toEqual(["p1"]);
+    expect(searchPosts(posts, "   ")).toBe(posts);
+  });
+
+  it("finds a shared post by its shortcode, whatever the link's form", () => {
+    const posts = [post(1, { permalink: "https://www.instagram.com/p/ABC123/" }), post(2, { permalink: "https://www.instagram.com/reel/XYZ9/" })];
+    expect(findSharedPost(posts, "https://instagram.com/reel/XYZ9/?igsh=abc")?.id).toBe("p2");
+    expect(findSharedPost(posts, "https://www.instagram.com/p/NOPE/")).toBeUndefined();
+    expect(findSharedPost(posts, "not a link")).toBeUndefined();
+    expect(findSharedPost(posts, null)).toBeUndefined();
+  });
+
+  it("uses a video's cover before its file", () => {
+    expect(postThumb(post(1, { thumbnail_url: "t", media_url: "m" }))).toBe("t");
+    expect(postThumb(post(1, { media_url: "m" }))).toBe("m");
   });
 });

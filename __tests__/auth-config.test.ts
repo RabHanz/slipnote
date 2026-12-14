@@ -62,7 +62,7 @@ describe("auth config", () => {
 
   it("lets only allowed emails sign in", async () => {
     const auth = await load({ ALLOWED_EMAILS: "a@x.test" });
-    const signIn = auth.authConfig.callbacks.signIn as (p: { user?: { email?: string | null } }) => Promise<boolean>;
+    const signIn = auth.authConfig.callbacks.signIn as unknown as (p: { user?: { email?: string | null } }) => Promise<boolean>;
     expect(await signIn({ user: { email: "A@x.test" } })).toBe(true);
     expect(await signIn({ user: { email: "b@x.test" } })).toBe(false);
     expect(await signIn({})).toBe(false);
@@ -70,14 +70,14 @@ describe("auth config", () => {
 
   it("puts the user id on the session", async () => {
     const auth = await load();
-    const session = auth.authConfig.callbacks.session as (p: { session: { user?: Record<string, unknown> }; user: { id: string } }) => Promise<unknown>;
+    const session = auth.authConfig.callbacks.session as unknown as (p: { session: { user?: Record<string, unknown> }; user: { id: string } }) => Promise<unknown>;
     expect(await session({ session: { user: { email: "a" } }, user: { id: "u1" } })).toEqual({ user: { email: "a", id: "u1" } });
     expect(await session({ session: {}, user: { id: "u1" } })).toEqual({});
   });
 
   it("gives a new user a workspace", async () => {
     const auth = await load();
-    const createUser = auth.authConfig.events.createUser as (p: { user: { id?: string; email?: string } }) => Promise<void>;
+    const createUser = auth.authConfig.events.createUser as unknown as (p: { user: { id?: string; email?: string } }) => Promise<void>;
     await createUser({ user: { id: "u1", email: "a@x.test" } });
     await createUser({ user: { email: "b@x.test" } });
     expect(m.ensured).toEqual([["ensure", "u1", "a@x.test"]]);

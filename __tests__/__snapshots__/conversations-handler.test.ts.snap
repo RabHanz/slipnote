@@ -1,0 +1,22 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`conversations.reply > refuses a closed window with its state, before anything else 1`] = `
+{
+  "body": {
+    "code": "window_closed",
+    "data": {
+      "window": {
+        "closesAt": "2026-12-14T04:00:00.000Z",
+        "lastInboundAt": "2026-12-13T04:00:00.000Z",
+        "msLeft": 0,
+        "open": false,
+      },
+    },
+    "error": "The reply window is closed. Instagram lets you reply only within 24 hours of their last message. You can reply as soon as they write again.",
+    "success": false,
+  },
+  "headers": undefined,
+  "kind": "json",
+  "status": 409,
+}
+`;

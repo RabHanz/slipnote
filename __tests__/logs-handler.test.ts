@@ -95,7 +95,7 @@ describe("logs GET", () => {
     expect(m.log[0][1]).toMatchObject({ skip: 0, take: 1 });
   });
 
-  it.fails("falls back to the defaults for page and limit that are not numbers", async () => {
+  it("falls back to the defaults for page and limit that are not numbers", async () => {
     const r = await GET(ctx, { page: "abc", limit: "x" });
     expect(m.log[0][1]).toMatchObject({ skip: 0, take: 20 });
     expect((r.body as { data: { pagination: { page: number } } }).data.pagination.page).toBe(1);

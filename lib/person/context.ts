@@ -1,3 +1,4 @@
+import { questionsIn } from "@/lib/smart/conduct";
 import { prisma } from "@/lib/db/client";
 import { tokens } from "@/lib/smart/dm-answer";
 import { wordsOf } from "@/lib/utils/same-words";
@@ -393,11 +394,14 @@ export function publicBrief(record: PersonRecord, message: string, commentId?: s
   const comments = events.filter((e) => e.type === "comment.received");
   if (!a.timeline && !a.recall && privately === 0) return { text: "", said, evidence: a.used, recalled: [] };
   const last = comments[comments.length - 1];
+  // Only questions asked in public: one from the DMs would give the DM away.
+  const asked = questionsIn(events.filter((e) => e.type === "reply.sent").map((e) => str((e.data as Record<string, unknown> | null)?.text)));
   const text = [
     `Today is ${day(now).slice(0, 10)}. Comments from them before this one: ${comments.length}${last ? `, the last on ${day(last.occurredAt).slice(0, 10)}` : ""}.`,
     privately ? "They also talk with the account in private messages. Those words are not shown to you; never hint at them in public." : "",
     a.recall && `What they told us in public before:\n${a.recall}`,
     a.timeline && `The public conversation so far, oldest first (THEM is this person, US is the account):\n${a.timeline}`,
+    asked.length ? `Questions you already asked them, never to be asked again in any words: ${asked.slice(-10).join(" ")}` : "",
   ];
   return { text: text.filter(Boolean).join("\n"), said, evidence: a.used, recalled: a.recalled };
 }

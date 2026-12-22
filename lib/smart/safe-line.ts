@@ -1,3 +1,4 @@
+import { invitesToDm } from "./conduct";
 import type { SmartCategory } from "./decide";
 
 /**
@@ -12,6 +13,8 @@ const LINES = {
     "That deserves more than a one-liner. Send me a DM and we'll go through it.",
     "Send me a DM about this one, it's easier to answer there.",
   ],
+  /** A question from someone who was already invited to DM. */
+  asked: ["Thank you for asking.", "Thanks for asking, I'm glad you did."],
   unhappy: ["Fair, and thanks for saying it straight.", "I hear you. Thanks for telling me.", "Thanks for being honest about it, it helps."],
   reaction: ["Right back at you.", "Thank you, that made me smile.", "Appreciate you stopping by.", "Thanks for the love on this one."],
   chat: [
@@ -29,7 +32,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim
 
 /** A line for this kind of comment that was not said lately; when all were, the one said longest ago. `recent` is newest first. */
 export function safeLine(comment: string, category: SmartCategory, recent: string[] = []): string {
-  const kind = category === "question" ? "question" : UNHAPPY.test(comment) ? "unhappy" : HAS_WORDS.test(comment) ? "chat" : "reaction";
+  const kind = category === "question" ? (recent.some(invitesToDm) ? "asked" : "question") : UNHAPPY.test(comment) ? "unhappy" : HAS_WORDS.test(comment) ? "chat" : "reaction";
   const said = recent.map(norm);
   const lastSaid = (line: string) => {
     const at = said.indexOf(norm(line));

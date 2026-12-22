@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { decideDm, HANDOFF_REPLY, isSensitive, WITH_OWNER_REPLY, withOwnerProblem, pickSections, postSections, ruleEscalation, splitDocs, STALL } from "../lib/smart/dm-answer";
+import { decideDm, HANDOFF_REPLY, isSensitive, WITH_OWNER_REPLIES, withOwnerProblem, pickSections, postSections, ruleEscalation, splitDocs, STALL } from "../lib/smart/dm-answer";
 import { assemble, type PersonRecord } from "../lib/person/context";
 
 const DOCS = `# The Margin
@@ -55,11 +55,11 @@ describe("DM answers", () => {
 
   it("keeps a promise or a time out of that line: one more try, then the plain one", async () => {
     for (const line of ["The owner will refund you.", "It's with the owner, expect an answer tomorrow.", "Sure, go ahead and resell it."]) expect(withOwnerProblem(line)).not.toBeNull();
-    expect(withOwnerProblem(WITH_OWNER_REPLY)).toBeNull();
+    expect(withOwnerProblem(WITH_OWNER_REPLIES.brand[0])).toBeNull();
     const call = says({ category: "question", reply: "The owner will refund you tomorrow.", needsOwner: true, reason: "sensitive" });
     const out = await decideDm({ text: "refund me", brand: "Any brand", recent: [] }, call);
     expect(call).toHaveBeenCalledTimes(2);
-    expect(out).toMatchObject({ reply: WITH_OWNER_REPLY, escalate: { reason: "sensitive" } });
+    expect(out).toMatchObject({ reply: WITH_OWNER_REPLIES.brand[0], escalate: { reason: "sensitive" } });
   });
 
   it("follows the account's own setting, and still tells the owner when no model can be reached", async () => {
@@ -68,7 +68,7 @@ describe("DM answers", () => {
     expect(await decideDm({ ...input, style: "hold" }, sensitive)).toMatchObject({ reply: null, escalate: { reason: "sensitive" } });
     expect((await decideDm({ ...input, style: "handoff" }, sensitive))?.reply).toBe(HANDOFF_REPLY);
     const down = vi.fn(async () => { throw new Error("no model"); });
-    expect(await decideDm(input, down)).toMatchObject({ category: "sensitive", reply: null, escalate: { reason: "sensitive" } });
+    expect(await decideDm(input, down)).toMatchObject({ category: "sensitive", reply: WITH_OWNER_REPLIES.brand[0], escalate: { reason: "sensitive" } });
     await expect(decideDm({ ...input, text: "how do shopping lists work" }, down)).rejects.toThrow("no model");
   });
 

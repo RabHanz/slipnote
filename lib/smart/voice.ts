@@ -1,3 +1,5 @@
+import { wordsIn, type EnglishCopy } from "./conduct";
+
 /**
  * How replies sound, and the rules a reply must keep to be posted. The
  * prompt asks; toneProblem() enforces. Nothing here names an account: what an
@@ -7,6 +9,8 @@
  */
 
 export const VOICE_RULES = [
+  "Never say yes for the owner: an invitation, a meeting, a call, a match, a deal or a favour is the owner's to accept. Play along with it or be glad they asked, and leave it open; never \"it's on\", \"I'm in\" or \"see you there\".",
+  "Never ask this person a question you already asked them, in any words, answered or not: say something new instead. Invite somebody to DM once at most, ever.",
   "Read the mood first. A joke gets played along with first: on the person's side, never snark at them. A complaint gets warmth and one practical line. A question gets a straight answer first.",
   "Mention a product or feature only lightly, in one clause, never as steps or menu names. Never end on a sales line.",
   "Don't treat the person as a stranger who needs everything explained.",
@@ -28,14 +32,18 @@ export function isPlayful(comment: string): boolean {
  * replies (quoted after "->"), US spelling when it says "US English", and the
  * words of its own name, which a public reply only uses when the person did.
  */
-export type VoiceChecks = { examples: string[]; usSpelling: boolean; brandTerms: string[] };
+export type VoiceChecks = { examples: string[]; usSpelling: boolean; brandTerms: string[]; firstPerson: boolean };
 
 export function voiceChecks(brandVoice: string | null | undefined, accountName?: string | null): VoiceChecks {
   const voice = brandVoice ?? "";
   const examples = [...voice.matchAll(/->\s*"([^"]{4,400})"/g)].map((m) => m[1]);
   const head = (accountName ?? "").split(/[|·,\-–—:]/)[0];
   const brandTerms = (head.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => w !== "the");
-  return { examples, usSpelling: /\bUS English\b/i.test(voice), brandTerms };
+  // Whether the account speaks as a person ("I build ...") or as a brand ("we"): its own words decide, quoted lines aside.
+  const own = voice.replace(/"[^"]*"/g, "");
+  const count = (re: RegExp) => own.match(re)?.length ?? 0;
+  const firstPerson = count(/\bI\b/g) > count(/\b(we|our|us)\b/gi);
+  return { examples, firstPerson, usSpelling: /\bUS English\b/i.test(voice), brandTerms };
 }
 
 /** The brandVoice text inside a docs/voices/<username>.md file (its ```voice block). */
@@ -61,17 +69,20 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * Why a reply breaks the rules, or null when it keeps them. `comment` is what
  * the person wrote: a role word or a product name they used themselves may be
- * echoed back; anything else is a guess and is refused.
+ * echoed back; anything else is a guess and is refused. The word rules read
+ * `english`, the model's copy of a line written in another language.
  */
-export function toneProblem(reply: string, used: string[], comment = "", checks: Partial<VoiceChecks> = {}): string | null {
-  if (reply.split(/\s+/).length > 30) return "too long";
-  if (/[—–]/.test(reply)) return "em dash";
+export function toneProblem(written: string, used: string[], theirWords = "", checks: Partial<VoiceChecks> = {}, english: EnglishCopy = {}): string | null {
+  const reply = english.reply || written;
+  const comment = english.comment ? `${theirWords} ${english.comment}` : theirWords;
+  if (wordsIn(written) > 30) return "too long";
+  if (/[—–]/.test(written)) return "em dash";
   if (/great question/i.test(reply)) return "Great question";
   // A reply can't do anything in their account, so it must not say it did.
   if (/^(adding|added|setting|scheduling|saving|done)\b|\b(i'?ve|we'?ve|i'?m|we'?re|just|already)\s+(added|adding|set|setting|scheduled|scheduling|saved|saving|created|creating)\b|\b(set(ting)? (that|it|this) up|reminder (is )?set)\b/i.test(reply)) {
     return "claims an action";
   }
-  if (/!.*!/.test(reply)) return "stacked exclamation marks";
+  if (/[!！].*[!！]/.test(written)) return "stacked exclamation marks";
   // Asked about AI tools ("can I use it with Claude?"), the answer may name them; otherwise never.
   const askedAboutAi = /\b(ai|claude|chatgpt|gpt|gemini|mcp|bot)\b/i.test(comment);
   if (!askedAboutAi && /\b(ai|a\.i\.|bot|chatgpt|claude|gemini|automated|algorithm)\b/i.test(reply)) return "mentions AI";
@@ -92,8 +103,8 @@ export function toneProblem(reply: string, used: string[], comment = "", checks:
     if (namedSomeone && /^(he|him|his|she|her|hers)$/.test(word)) continue;
     return "guesses gender or family role";
   }
-  if (checks.usSpelling && /\b(colour|favourite|organis|realis|centre|theatre|honour|neighbour|cheers)\w*/i.test(reply)) return "UK spelling";
-  const emojis = reply.match(EMOJI)?.length ?? 0;
+  if (checks.usSpelling && !english.reply && /\b(colour|favourite|organis|realis|centre|theatre|honour|neighbour|cheers)\w*/i.test(reply)) return "UK spelling";
+  const emojis = written.match(EMOJI)?.length ?? 0;
   if (isPlayful(comment)) {
     if (emojis > 2) return "more than two emoji";
   } else {
@@ -101,6 +112,6 @@ export function toneProblem(reply: string, used: string[], comment = "", checks:
     // "Usually none" on a straight comment: none when one of the last three already had one.
     if (emojis === 1 && used.slice(0, 3).some((u) => HAS_EMOJI.test(u))) return "emoji too often";
   }
-  if ([...used, ...(checks.examples ?? [])].some((u) => norm(u) === norm(reply))) return "repeats a reply";
+  if ([...used, ...(checks.examples ?? [])].some((u) => norm(u) === norm(written))) return "repeats a reply";
   return null;
 }

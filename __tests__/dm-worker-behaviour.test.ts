@@ -932,6 +932,15 @@ describe("comment: smart replies", () => {
     });
   });
 
+  it("tells the owner at once when a comment invites them somewhere", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart()]);
+    m.decideSmartReply.mockResolvedValue({ ...smartDecision, publicReply: "My knees read that and left the room", ownerAsk: "Wants a football rematch" });
+    await run(commentJob({ commentText: "rematch?" }));
+    expect(m.openEscalation).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "comment", reason: "commitment", message: "rematch?", ownerQuestion: "Wants a football rematch", eventKey: "comment:cm_1", draft: null, sentMeanwhile: "My knees read that and left the room" })
+    );
+  });
+
   it("answers without the thread when Instagram does not return it", async () => {
     m.prisma.automation.findMany.mockResolvedValue([smart()]);
     m.meta.getCommentThread.mockRejectedValue(new Error("gone"));
@@ -1953,6 +1962,19 @@ describe("message: when no campaign answers", () => {
     });
     expect(log).toHaveBeenCalledWith("[DM Worker] Escalation not opened:", "esc");
     expect(m.meta.sendDirectMessage).toHaveBeenCalledTimes(1); // no welcome
+  });
+
+  it("sends the campaign they asked for into the chat after the answer, once, with its own log row", async () => {
+    m.decideDm.mockResolvedValue({ category: "question", reply: "Yes, here it is.", offerId: "camp_1" });
+    m.prisma.automation.findFirst.mockResolvedValue(campaign({ id: "camp_1", dmMessage: "Your guide", trackedLinks: [] }));
+    await run(messageJob({ messageText: "is there one for this?" }));
+    expect(m.meta.sendDirectMessage.mock.calls.map((c: unknown[]) => c[3])).toEqual(["Yes, here it is.", "Your guide"]);
+    expect(m.prisma.dmLog.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ automationId: "camp_1", status: "SENT" }) }));
+
+    // A hand-over that fails is logged; the job does not run again and answer twice.
+    m.meta.sendDirectMessage.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("refused"));
+    await run(messageJob({ messageText: "is there one for this?" }));
+    expect(log).toHaveBeenCalledWith("[DM Worker] Resource not handed over in the chat:", "refused");
   });
 
   it("relays feedback to the owner's webhook", async () => {

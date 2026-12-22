@@ -76,7 +76,9 @@ export async function sendSmartDmAnswer(
   instagramAccountId: string,
   userId: string,
   text: string,
-  messageId?: string
+  messageId?: string,
+  /** Sends a campaign's resource into this chat (message.ts), when they asked for one here. */
+  handOver?: (campaignId: string) => Promise<void>
 ): Promise<boolean> {
   const account = await prisma.instagramAccount.findUnique({
     where: { instagramId: instagramAccountId },
@@ -171,6 +173,8 @@ export async function sendSmartDmAnswer(
   const builtOn = { why: decision.why ?? null, ...(context?.used ?? { events: [], memory: [] }) };
   const sent = decision.reply ? await sendAnswer(account, instagramAccountId, userId, eventKey, personId, decision, builtOn) : null;
 
+  if (decision.offerId && handOver) await handOver(decision.offerId);
+
   if (decision.escalate) {
     await openEscalation({
       workspaceId: account.workspaceId,
@@ -205,7 +209,7 @@ export async function sendSmartDmAnswer(
       account.workspaceId
     );
   }
-  return Boolean(sent);
+  return Boolean(sent) || Boolean(decision.offerId && handOver);
 }
 
 type AnsweringAccount = { id: string; workspaceId: string; accessToken: string };

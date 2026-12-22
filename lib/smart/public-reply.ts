@@ -8,6 +8,7 @@
 import { postForPrompt, type PostContext } from "@/lib/posts/brief";
 import { callSmartModel, resolveProvider, type ModelUsage } from "@/lib/smart/llm";
 import { sameWords } from "@/lib/utils/same-words";
+import { conductProblem, ENGLISH_JSON, englishOf, LANGUAGE_RULES, wordsIn, type EnglishCopy } from "@/lib/smart/conduct";
 import { KNOWN_PERSON_RULES } from "@/lib/smart/learn";
 import { POST_RULES, type ThreadLine } from "@/lib/smart/post-rules";
 import { toneProblem, voiceChecks, VOICE_RULES, type VoiceChecks } from "@/lib/smart/voice";
@@ -20,10 +21,11 @@ export const PUBLIC_REPLY_SYSTEM = `You write the public reply an Instagram acco
 - Never reuse or closely copy any of the replies listed as already used. No hashtags, no links.
 ${VOICE_RULES}
 ${POST_RULES}
-Answer with JSON only: {"reply": "..."}`;
+${LANGUAGE_RULES}
+Answer with JSON only: {"reply": "...", ${ENGLISH_JSON}}`;
 
-const SCHEMA = { type: "object", properties: { reply: { type: "string" } }, required: ["reply"] };
-const GEMINI_SCHEMA = { type: "OBJECT", properties: { reply: { type: "STRING" } }, required: ["reply"] };
+const SCHEMA = { type: "object", properties: { reply: { type: "string" }, messageEnglish: { type: ["string", "null"] }, replyEnglish: { type: ["string", "null"] } }, required: ["reply"] };
+const GEMINI_SCHEMA = { type: "OBJECT", properties: { reply: { type: "STRING" }, messageEnglish: { type: "STRING", nullable: true }, replyEnglish: { type: "STRING", nullable: true } }, required: ["reply"] };
 
 export type PublicReplyInput = {
   username: string | null | undefined;
@@ -46,18 +48,21 @@ export type PublicReplyInput = {
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
 
 /** The model's reply, if it keeps the rules; null otherwise. */
-export function checkReply(raw: string, used: string[], comment = "", checks: Partial<VoiceChecks> = {}): string | null {
+export function checkReply(raw: string, used: string[], comment = "", checks: Partial<VoiceChecks> = {}, said: string[] = []): string | null {
   let reply: string;
+  let english: EnglishCopy;
   try {
-    reply = String((JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reply?: unknown }).reply ?? "");
+    const answer = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reply?: unknown };
+    reply = String(answer.reply ?? "");
+    english = englishOf(answer);
   } catch {
     return null;
   }
   reply = reply.replace(/\s+/g, " ").trim().replace(/^["']|["']$/g, "");
   if (!reply || /https?:|www\.|#/i.test(reply)) return null;
-  if (reply.split(" ").length > MAX_REPLY_WORDS) return null;
+  if (wordsIn(reply) > MAX_REPLY_WORDS) return null;
   if (used.some((u) => norm(u) === norm(reply))) return null;
-  if (toneProblem(reply, used, comment, checks)) return null;
+  if (toneProblem(reply, used, comment, checks, english) || conductProblem(reply, said, english.reply)) return null;
   return reply;
 }
 
@@ -87,7 +92,7 @@ export async function writePublicReply(input: PublicReplyInput, call = callSmart
   });
   try {
     const raw = await call({ provider: resolveProvider(null), system, user, schema: SCHEMA, geminiSchema: GEMINI_SCHEMA, timeoutMs: 8_000, onUsage: input.onUsage });
-    const reply = checkReply(raw, input.used, input.commentText, voiceChecks(input.brandVoice, input.accountName));
+    const reply = checkReply(raw, input.used, input.commentText, voiceChecks(input.brandVoice, input.accountName), input.said);
     return reply && input.said?.some((s) => sameWords(s, reply) >= 0.6) ? null : reply;
   } catch {
     return null;

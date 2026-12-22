@@ -6,6 +6,8 @@
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { reserveDMSlot } from "@/lib/utils/rate-limiter";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { ownerChain } from "@/lib/person/actor";
+import { recordEvent } from "@/lib/spine/record";
 import { getConversationMessages, getConversations, plainMetaError, sendDirectMessage } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { windowFromMessages } from "@/lib/messaging/window";
@@ -119,6 +121,19 @@ export async function POST(ctx: CapabilityContext, input: Input) {
     }
 
     const sent = await sendDirectMessage(token, account.instagramId, recipientId, text);
+    const byPerson = ctx.actor.kind === "person";
+    await recordEvent({
+      workspaceId: ctx.workspaceId,
+      type: "message.sent",
+      key: `msg:${sent.message_id}`,
+      occurredAt: new Date(),
+      actor: byPerson ? "owner" : `agent:${ctx.actor.kind === "agent" ? ctx.actor.agent : "unknown"}`,
+      origin: "api",
+      instagramAccountId: account.id,
+      igsid: recipientId,
+      standalone: true,
+      data: { text, by: byPerson ? "owner" : "agent", message_id: sent.message_id, actor_chain: ownerChain(ctx.actor, ctx.userId) },
+    });
     return json({ success: true, data: sent });
   } catch (err) {
     console.error("[Conversations] Send error:", err);

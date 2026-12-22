@@ -77,7 +77,9 @@ describe("agent parity", () => {
         const candidates = routeFiles.filter((r) => {
           const parts = r.replace(/^app/, "").replace(/\/route\.ts$/, "").split("/");
           const want = url.split("/");
-          return parts.length === want.length && parts.every((p, i) => p === want[i] || /^\[.+\]$/.test(p) || want[i].startsWith("$"));
+          // "/api/people/${id}" is cut at the id, so the route one segment deeper is the one it calls.
+          const deeper = m[1].endsWith("/") && parts.length === want.length + 1 && /^\[.+\]$/.test(parts[want.length]) && want.every((w, i) => w === parts[i]);
+          return deeper || (parts.length === want.length && parts.every((p, i) => p === want[i] || /^\[.+\]$/.test(p) || want[i].startsWith("$")));
         });
         const layered = candidates.some((r) => !EXEMPT[r] || r.includes("invitations/accept"));
         if (!layered) missing.push(`${relative(ROOT, file)} → ${url}`);

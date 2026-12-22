@@ -7,6 +7,7 @@
  * it as knowledge so the next person who asks the same gets it without you.
  */
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Escalation = {
@@ -111,6 +112,11 @@ export default function NeedsYouPanel({ accountId, focusId }: { accountId: strin
             {person && (
               <div className="rounded-lg bg-surface px-3 py-2 text-xs text-muted">
                 <p className="text-foreground">{person.summary}</p>
+                {item.personId && (
+                  <Link href={`/people/${item.personId}`} className="mt-1 inline-block text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground">
+                    Everything said with them
+                  </Link>
+                )}
                 <p className="mt-1">
                   Stage: {person.stage.value.replace(/_/g, " ")} · Intent: {person.intent.value.replace(/_/g, " ")} (rules, not predictions)
                 </p>

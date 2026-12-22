@@ -103,7 +103,6 @@ const event = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const tab = (tree: ReactNode, id: string) => find(tree, (el) => el.props["data-testid"] === `funnel-by-${id}`)!;
-const byText = (tree: ReactNode, text: string) => find(tree, (el) => el.type === "button" && [el.props.children].flat().join("").includes(text))!;
 
 beforeEach(() => {
   hooks.slots = [];
@@ -204,42 +203,10 @@ describe("the funnel page", () => {
     expect(page).toContain(">k2</td>");
   });
 
-  it("opens one person's journey and goes back to the trail", async () => {
+  it("leads from a name in the trail to that person's page", async () => {
     replies["/api/events"] = ok([event()]);
-    let answer!: (r: { ok: boolean; body: unknown }) => void;
-    replies["/api/journey"] = () => new Promise((resolve) => (answer = resolve));
     render();
     await flush();
-    (byText(render(), "@ann").props.onClick as () => void)();
-    let tree = render();
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/journey?person_id=p1", { cache: "no-store" });
-    expect(renderToStaticMarkup(tree)).toContain("One person&#x27;s journey");
-    expect(renderToStaticMarkup(tree)).toContain("Loading…");
-    answer({
-      ok: true,
-      body: {
-        success: true,
-        data: { person_id: "p1", identities: [{ kind: "igsid", value: "acct:178" }, { kind: "email", value: "ann@example.com" }], events: [event(), event({ id: "e9", type: "link.clicked" })] },
-      },
-    });
-    await flush();
-    tree = render();
-    expect(html(tree)).toMatchSnapshot("journey");
-
-    (byText(tree, "Back to the trail").props.onClick as () => void)();
-    expect(renderToStaticMarkup(render())).toContain("The trail: latest events");
-  });
-
-  it("shows a failed journey as no events", async () => {
-    replies["/api/events"] = ok([event()]);
-    replies["/api/journey"] = () => ({ ok: false, body: null });
-    render();
-    await flush();
-    (byText(render(), "@ann").props.onClick as () => void)();
-    render();
-    await flush();
-    const page = renderToStaticMarkup(render());
-    expect(page).toContain("No events yet.");
-    expect(page).toContain("Back to the trail");
+    expect(html(render())).toContain('href="/people/p1"');
   });
 });

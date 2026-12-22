@@ -16,6 +16,7 @@ const { log, state, parsers } = vi.hoisted(() => ({
     postbacks: [] as unknown[],
     messages: [] as unknown[],
     reads: [] as unknown[],
+    touches: [] as unknown[],
   },
 }));
 
@@ -56,6 +57,7 @@ vi.mock("@/lib/db/client", () => ({
 vi.mock("@/lib/queue/client", () => ({
   POSTBACK_JOB_NAME: "process-postback",
   MESSAGE_JOB_NAME: "process-message",
+  TOUCH_JOB_NAME: "record-touch",
   getDMQueue: () => ({
     add: vi.fn(async (name: string, data: unknown, opts: unknown) => {
       log.push(["queue.add", name, data, opts]);
@@ -74,6 +76,7 @@ vi.mock("@/lib/meta/webhook", () => ({
   parsePostbackEvents: () => parsers.postbacks,
   parseMessageEvents: () => parsers.messages,
   parseReadEvents: () => parsers.reads,
+  parseTouchEvents: () => parsers.touches,
 }));
 
 import { GET, POST } from "../app/api/webhook/route";
@@ -98,6 +101,7 @@ beforeEach(() => {
   parsers.postbacks = [];
   parsers.messages = [];
   parsers.reads = [];
+  parsers.touches = [];
   vi.stubEnv("WEBHOOK_VERIFY_TOKEN", "verify-me");
 });
 
@@ -204,6 +208,12 @@ describe("webhook delivery (POST)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
     expect(log).toMatchSnapshot();
+  });
+
+  it("queues what is only recorded a little later, once per message", async () => {
+    parsers.touches = [{ instagramAccountId: "ig1", kind: "sent", id: "m/1", text: "see you", personIgsid: "u1", at: 1 }];
+    await post(JSON.stringify({ object: "instagram" }));
+    expect(log.filter((e) => e[0] === "queue.add")).toEqual([["queue.add", "record-touch", parsers.touches[0], { delay: 30_000, jobId: `touch_sent_ig1_${Buffer.from("m/1").toString("base64url")}` }]]);
   });
 
   it("marks the delivery failed and answers 500 when queueing throws", async () => {

@@ -21,7 +21,7 @@ import { writeMemory } from "./door";
  * the owner says so, becomes knowledge the account answers from next time.
  */
 const REASON_WORDS: Record<EscalationReason, string> = {
-  sensitive: "a sensitive topic (money, access, privacy, legal, press or anger)",
+  sensitive: "a request only you can decide (money, their account, legal, a job, press or a partnership)",
   unknown_answer: "a question your knowledge does not answer",
   deal: "a possible sale, deal or paid work",
   complaint: "a complaint",

@@ -222,7 +222,7 @@ model InstagramAccount {
   /// "partial" (default): answer what it can and ask the one question that moves things on, never promising a person;
   /// "hold": send nothing, the drafted reply waits for the owner;
   /// "handoff": say a person will look at it, for accounts run by a team.
-  /// Sensitive topics are always held unless this is "handoff".
+  /// A request only the owner can decide hears that it is with the owner, unless this is "hold" or "handoff".
   escalationReply       String  @default("partial")
 
   // -- DM inbox behaviour
@@ -623,6 +623,8 @@ model SmartReply {
   sendResource       Boolean
   status             SmartReplyStatus
   note               String?
+  /// Why the reply says what it says: { why, events, memory, knowledge }, the rows it was built on.
+  evidence           Json?
   approvedAt         DateTime?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt

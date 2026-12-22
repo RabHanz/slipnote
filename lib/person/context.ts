@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db/client";
 import { tokens } from "@/lib/smart/dm-answer";
+import { wordsOf } from "@/lib/utils/same-words";
+import { sensitivityOf } from "./door";
 
 /**
  * The person record's context assembler (SDTS V5 31.9). One function builds
@@ -35,6 +37,9 @@ export type MemoryRead = {
   recordedAt: Date;
   expiresAt: Date | null;
   quoteRef: string | null;
+  sensitivity?: string;
+  /** What the writing turn read: tells a public comment from a DM. */
+  chainOfRead?: unknown;
 };
 export type CampaignText = { id: string; name: string; dmMessage: string; openingDmEnabled: boolean; openingDmMessage: string | null; followUpMessage: string | null };
 
@@ -59,6 +64,8 @@ export type Assembled = {
   rulings: string;
   /** Slot [5]: what is remembered about this person, each line with its tier and date. */
   recall: string;
+  /** The rows behind "m1", "m2"... in `recall`, in that order. */
+  recalled: string[];
   /** Slot [6]: the timeline, oldest first, the newest kept when it is too long. */
   timeline: string;
   /** Rows loaded, for the run record (31.6 rule 6). */
@@ -130,6 +137,8 @@ const MEMORY_SELECT = {
   recordedAt: true,
   expiresAt: true,
   quoteRef: true,
+  sensitivity: true,
+  chainOfRead: true,
 } as const;
 
 const day = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");
@@ -144,6 +153,10 @@ export function campaignText(c: CampaignText | undefined, step: string): string 
   if (step.startsWith("follow")) return c.followUpMessage;
   return null;
 }
+
+const DM_KIND: Record<string, string> = { story_reply: "reply to our story", story_mention: "mentioned us in their story", ad: "DM from an ad", referral: "DM from a link" };
+/** Something sent with no words of its own: a shared post, a photo. */
+const shared = (d: Record<string, unknown>) => `(sent ${str(d.attachment).startsWith("ig_") ? "a post" : `a ${str(d.attachment).replace(/_/g, " ")}`}${str(d.text) ? `: "${clip(str(d.text), 120)}"` : ""})`;
 
 /** Pure: one line per meaningful event, oldest first. Plumbing (slips, previews, merges) is left out; repeated clicks fold into one line. */
 export function timelineLines(events: EventRow[], campaigns: CampaignText[]): Array<{ id: string; line: string }> {
@@ -173,11 +186,11 @@ export function timelineLines(events: EventRow[], campaigns: CampaignText[]): Ar
         out.push({ id: e.id, line: `${at} THEM (comment${e.mediaPermalink ? ` on ${e.mediaPermalink}` : ""}): "${clip(str(d.comment_text), 300)}"` });
         break;
       case "reply.sent":
-        out.push({ id: e.id, line: `${at} US (public reply): "${clip(str(d.text), 300)}"` });
+        out.push({ id: e.id, line: `${at} US (public reply${d.by === "owner" ? ", typed by the owner" : ""}): "${clip(str(d.text), 300)}"` });
         break;
       case "dm.sent": {
         const step = str(d.step) || "first";
-        const text = campaignText(camp, step);
+        const text = str(d.text) || campaignText(camp, step);
         out.push({ id: e.id, line: `${at} US (campaign "${camp?.name ?? e.keyword ?? "a campaign"}", ${step} DM)${text ? `: "${clip(text, 700)}"` : ""}` });
         break;
       }
@@ -185,10 +198,10 @@ export function timelineLines(events: EventRow[], campaigns: CampaignText[]): Ar
         out.push({ id: e.id, line: `${at} they tapped the "${str(d.button) || "button"}" button` });
         break;
       case "message.received":
-        out.push({ id: e.id, line: `${at} THEM (DM): ${str(d.text) ? `"${clip(str(d.text), 600)}"` : `(${str(d.kind) || "a message"}, words not kept)`}` });
+        out.push({ id: e.id, line: `${at} THEM (${DM_KIND[str(d.kind)] ?? "DM"}): ${d.unsent ? "(they took this message back)" : d.attachment ? shared(d) : str(d.text) ? `"${clip(str(d.text), 600)}"` : "(no words)"}` });
         break;
       case "message.sent":
-        out.push({ id: e.id, line: `${at} US (${d.by === "owner" ? "the owner" : "answer"}): "${clip(str(d.text), 600)}"` });
+        out.push({ id: e.id, line: `${at} US (DM${d.by === "owner" ? ", typed by the owner" : ""}): ${d.attachment ? shared(d) : `"${clip(str(d.text), 600)}"`}` });
         break;
       case "lead.captured":
         out.push({ id: e.id, line: `${at} they gave their ${str(d.kind) || "email"}` });
@@ -223,21 +236,41 @@ export function overlap(message: string, question: string): number {
   return Math.min(hit / m.length, hit / q.size);
 }
 
-/** Keep lines from the end (the newest) until the budget is spent. */
-function newestWithin(lines: Array<{ id: string; line: string }>, budget: number) {
-  const kept: typeof lines = [];
+/**
+ * Pure. The lines that matter for this message: the newest, for most of the
+ * budget, then older ones that share its words. What was left out is said, so
+ * the model never takes the start of the page for the start of the story.
+ */
+export function pickLines(lines: Array<{ id: string; line: string }>, message: string, budget: number) {
+  const kept = new Set<number>();
   let used = 0;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (used + lines[i].line.length + 1 > budget) break;
-    kept.unshift(lines[i]);
-    used += lines[i].line.length + 1;
-  }
-  return { kept, dropped: lines.length - kept.length };
+  const take = (i: number, limit: number) => {
+    const size = lines[i].line.length + 1;
+    if (used + size > limit) return false;
+    kept.add(i);
+    used += size;
+    return true;
+  };
+  const total = lines.reduce((n, l) => n + l.line.length + 1, 0);
+  const recent = total > budget ? budget * 0.7 : budget;
+  let i = lines.length - 1;
+  while (i >= 0 && take(i, recent)) i--;
+  const asked = wordsOf(message);
+  const older = lines
+    .slice(0, i + 1)
+    .map((l, at) => ({ at, score: [...wordsOf(l.line.slice(17))].filter((w) => asked.has(w)).length }))
+    .filter((x) => x.score > 0)
+    .sort((x, y) => y.score - x.score || y.at - x.at);
+  for (const { at } of older) take(at, budget);
+  const picked = lines.filter((_, at) => kept.has(at));
+  return { kept: picked, dropped: lines.length - picked.length };
 }
+const withGap = (picked: { kept: Array<{ line: string }>; dropped: number }) =>
+  [...(picked.dropped ? [`(${picked.dropped} older moments left out)`] : []), ...picked.kept.map((l) => l.line)].join("\n");
 
 /** Pure: the slots for one message, inside their budgets. */
 export function assemble(record: PersonRecord, message: string, budgets: { rulings: number; recall: number; timeline: number } = BUDGETS): Assembled {
-  const timeline = newestWithin(timelineLines(record.events, record.campaigns), budgets.timeline);
+  const timeline = pickLines(timelineLines(record.events, record.campaigns), message, budgets.timeline);
 
   // Slot [4]: owner answers ranked by how well their question matches this message; a floor so nothing unrelated fills it.
   const ranked = record.knowledge
@@ -264,15 +297,17 @@ export function assemble(record: PersonRecord, message: string, budgets: { rulin
   const order = ["A", "B", "C", "D", "E"];
   const notes = [...record.notes].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier) || b.recordedAt.getTime() - a.recordedAt.getTime());
   const recallLines: string[] = [];
+  const recalled: string[] = [];
   size = 0;
   for (const n of notes) {
     const label = n.tier === "E" ? "a reading, unconfirmed" : n.tier === "D" ? "they said" : n.tier === "B" ? "the owner" : `tier ${n.tier}`;
-    const line = `- [${n.kind}, ${label}, ${day(n.recordedAt)}] ${n.statement}`;
+    const line = `- m${recalled.length + 1} [${n.kind.replace("_", " ")}, ${label}, ${day(n.recordedAt)}] ${n.statement}`;
     if (size + line.length > budgets.recall) {
       droppedMemory++;
       continue;
     }
     recallLines.push(line);
+    recalled.push(n.id);
     usedMemory.push(n.id);
     size += line.length;
   }
@@ -282,7 +317,8 @@ export function assemble(record: PersonRecord, message: string, budgets: { rulin
   return {
     rulings: rulingLines.join("\n"),
     recall: recallLines.join("\n"),
-    timeline: timeline.kept.map((l) => l.line).join("\n"),
+    recalled,
+    timeline: withGap(timeline),
     used: { events: timeline.kept.map((l) => l.id), memory: usedMemory },
     dropped: { events: timeline.dropped, memory: droppedMemory },
     learned: best ? { id: best.k.id, question: best.k.question ?? "", answer: best.k.statement, overlap: best.score } : null,
@@ -295,9 +331,73 @@ export function assemble(record: PersonRecord, message: string, budgets: { rulin
   };
 }
 
-/** A few lines about the person for a comment reply or a DM opener: who they are to this account so far. */
-export function briefFor(record: PersonRecord): string {
-  const a = assemble(record, "", { rulings: 0, recall: 1_200, timeline: 1_500 });
-  if (!a.timeline && !a.recall) return "";
-  return [a.recall && `What we know about them:\n${a.recall}`, a.timeline && `Their history with this account (newest last):\n${a.timeline}`].filter(Boolean).join("\n");
+/** Everything the account already told this person, newest first, in any channel: none of it is said to them twice. */
+export function saidTo(record: PersonRecord): string[] {
+  const byId = new Map(record.campaigns.map((c) => [c.id, c]));
+  return record.events
+    .filter((e) => ["reply.sent", "message.sent", "dm.sent"].includes(e.type))
+    .map((e) => {
+      const d = (e.data ?? {}) as Record<string, unknown>;
+      return str(d.text) || (e.type === "dm.sent" && e.automationId ? (campaignText(byId.get(e.automationId), str(d.step) || "first") ?? "") : "");
+    })
+    .filter(Boolean)
+    .reverse();
+}
+
+const PUBLIC_BUDGET = { rulings: 0, recall: 3_000, timeline: 8_000 };
+/** Subjects never raised first in public. A price asked under a post is not one: they asked it there. */
+const PERSONAL = new Set(["health", "family", "identifier"]);
+const PERSONAL_COMMENT = "(a personal comment, words withheld: do not bring it up)";
+
+export type PublicBrief = { text: string; said: string[]; evidence: { events: string[]; memory: string[] }; recalled: string[] };
+
+/**
+ * What a public reply may know. The words of a DM, and anything remembered from
+ * one, are withheld here in code, so no wording of a prompt can leak them; the
+ * model sees that a private conversation exists and nothing more. Health,
+ * family and the like are withheld too unless this comment raises that subject
+ * itself. `commentId`: the comment being answered, which is not history yet.
+ */
+export function publicBrief(record: PersonRecord, message: string, commentId?: string, now = new Date()): PublicBrief {
+  const raised = sensitivityOf(message);
+  const open = (text: string) => {
+    const subject = sensitivityOf(text);
+    return !PERSONAL.has(subject) || subject === raised;
+  };
+  const events: EventRow[] = [];
+  let privately = 0;
+  let personal = false;
+  for (const e of record.events) {
+    const d = (e.data ?? {}) as Record<string, unknown>;
+    if (e.type === "comment.received" && !(commentId && d.comment_id === commentId)) {
+      personal = !open(str(d.comment_text));
+      events.push(personal ? { ...e, data: { ...d, comment_text: PERSONAL_COMMENT } } : e);
+    } else if (e.type === "reply.sent") {
+      // Our answer to a personal comment is as personal as the comment.
+      if (!personal && open(str(d.text))) events.push(e);
+    } else if (e.type === "dm.sent" && str(d.trigger) === "comment" && str(d.step) === "first") {
+      // They asked for it under the post, so that it was sent is no secret; what it said stays in the DM.
+      events.push({ ...e, data: { step: "asked-for" } });
+    } else if (e.type === "message.received" || e.type === "message.sent") {
+      privately++;
+    }
+  }
+  const notes = record.notes.filter((n) => {
+    const reads = Array.isArray(n.chainOfRead) ? (n.chainOfRead as Array<{ kind?: string }>) : [];
+    const heardInPublic = reads.length > 0 && reads.every((r) => r.kind === "public-comment");
+    const subject = n.sensitivity ?? sensitivityOf(n.statement);
+    return heardInPublic && (subject === "ordinary" || subject === raised);
+  });
+  const a = assemble({ ...record, events, notes, knowledge: [] }, message, PUBLIC_BUDGET);
+  const said = saidTo(record);
+  const comments = events.filter((e) => e.type === "comment.received");
+  if (!a.timeline && !a.recall && privately === 0) return { text: "", said, evidence: a.used, recalled: [] };
+  const last = comments[comments.length - 1];
+  const text = [
+    `Today is ${day(now).slice(0, 10)}. Comments from them before this one: ${comments.length}${last ? `, the last on ${day(last.occurredAt).slice(0, 10)}` : ""}.`,
+    privately ? "They also talk with the account in private messages. Those words are not shown to you; never hint at them in public." : "",
+    a.recall && `What they told us in public before:\n${a.recall}`,
+    a.timeline && `The public conversation so far, oldest first (THEM is this person, US is the account):\n${a.timeline}`,
+  ];
+  return { text: text.filter(Boolean).join("\n"), said, evidence: a.used, recalled: a.recalled };
 }

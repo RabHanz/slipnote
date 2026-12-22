@@ -44,4 +44,4 @@ export function isOwnerHand(chain: ActorChain): boolean {
   return chain[0]?.kind === "operator" && chain[0].verified === "token";
 }
 
-export const PROMPT_VERSION = "dm-answer@2026-12-13";
+export const PROMPT_VERSION = "reply@2026-12-23";

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/client";
 import { journeyOf } from "@/lib/spine/provenance";
 import { identitiesOf } from "@/lib/spine/person";
+import { conversationOf } from "./conversation";
 import { insightsOf } from "./insights";
 
 /**
@@ -36,6 +37,12 @@ export async function personView(workspaceId: string, personId: string, instagra
     prisma.instagramAccount.findMany({ where: { workspaceId, id: { in: accountIds } }, select: { id: true, username: true } }),
     prisma.automation.findMany({ where: { workspaceId, id: { in: campaignIds } }, select: { id: true, name: true } }),
   ]);
+  const commentIds = events.filter((e) => e.type === "comment.received").map((e) => String((e.data as { comment_id?: string } | null)?.comment_id ?? ""));
+  const replies = await prisma.smartReply.findMany({
+    where: { workspaceId, commentId: { in: commentIds } },
+    orderBy: { createdAt: "asc" },
+    select: { commentId: true, publicReply: true, status: true, note: true, evidence: true },
+  });
   const username = journey.identities.find((i) => i.kind === "username")?.value ?? null;
   const now = Date.now();
   const live = memory.filter((m) => !m.validTo && m.hold === "none" && (!m.expiresAt || m.expiresAt.getTime() > now));
@@ -57,6 +64,8 @@ export async function personView(workspaceId: string, personId: string, instagra
       state: m.validTo ? (m.closedBy ?? "closed") : m.hold !== "none" ? `held: ${m.hold}` : m.expiresAt && m.expiresAt.getTime() <= now ? "expired" : "live",
     })),
     escalations,
+    // Every touch in order, with why each of our replies says what it says.
+    conversation: conversationOf({ events, replies, memory, accounts: Object.fromEntries(accounts.map((a) => [a.id, a.username])) }),
     identity_trail: merges,
     events,
   };

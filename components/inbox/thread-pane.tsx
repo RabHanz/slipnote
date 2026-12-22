@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { KeyboardEvent, RefObject } from "react";
 import type { ThreadMessage } from "@/lib/capabilities/handlers/conversation";
 import { formatTimeLeft, type WindowState } from "@/lib/messaging/window";
@@ -52,7 +53,13 @@ function ThreadHeader({ thread, handle, team }: { thread: Thread; handle: string
       >
         Back
       </button>
-      <span className="truncate font-display text-2xl">@{handle ?? "unknown"}</span>
+      {handle ? (
+        <Link href={`/people/find?username=${encodeURIComponent(handle)}`} className="truncate font-display text-2xl hover:underline" title="Everything said with them, and what is remembered">
+          @{handle}
+        </Link>
+      ) : (
+        <span className="truncate font-display text-2xl">@unknown</span>
+      )}
       {/* Assigning only means something with more than one person on the team. */}
       {team.length > 1 && (
         <select

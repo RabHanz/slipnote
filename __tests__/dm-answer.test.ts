@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { decideDm, HANDOFF_REPLY, isSensitive, pickSections, postSections, ruleEscalation, splitDocs, STALL } from "../lib/smart/dm-answer";
+import { decideDm, HANDOFF_REPLY, isSensitive, WITH_OWNER_REPLY, withOwnerProblem, pickSections, postSections, ruleEscalation, splitDocs, STALL } from "../lib/smart/dm-answer";
 import { assemble, type PersonRecord } from "../lib/person/context";
 
 const DOCS = `# The Margin
@@ -36,15 +36,40 @@ function startGuideRecord(knowledge: PersonRecord["knowledge"] = []): PersonReco
 }
 
 describe("DM answers", () => {
-  it("routes sensitive topics to the owner without asking a model, and says nothing unless the account is team-run", async () => {
-    expect(isSensitive("I was charged twice, I want a refund")).toBe(true);
-    expect(isSensitive("how do shopping lists work")).toBe(false);
-    const call = vi.fn();
-    const held = await decideDm({ text: "please delete my account", brand: "Any brand", recent: [] }, call);
-    expect(held).toMatchObject({ category: "sensitive", reply: null, escalate: { reason: "sensitive" } });
-    const team = await decideDm({ text: "please delete my account", brand: "Any brand", recent: [], style: "handoff" }, call);
-    expect(team?.reply).toBe(HANDOFF_REPLY);
-    expect(call).not.toHaveBeenCalled();
+  const says = (o: object) => vi.fn(async () => JSON.stringify(o));
+
+  it("answers an ordinary message whatever words are in it: a flatmate's rent, an interview, a partner", async () => {
+    for (const text of ["my flatmate hasn't paid rent, can I track who owes what?", "I have an interview on Monday, wish me luck", "my partner loves this", "they charge me a fortune at that cafe, it's ridiculous"]) {
+      expect(isSensitive(text)).toBe(true);
+      const out = await decideDm({ text, brand: "Any brand", recent: [] }, says({ category: "chat", reply: "Rent is the worst group project.", needsOwner: false }));
+      expect(out).toMatchObject({ category: "chat", reply: "Rent is the worst group project.", escalate: null });
+    }
+  });
+
+  it("tells someone with a real request that it is with the owner, and asks the owner at once", async () => {
+    for (const text of ["I was charged twice, I want a refund", "we'd like to hire you for a role here", "I'm a reporter writing about this", "can I resell it to my clients?"]) {
+      const out = await decideDm({ text, brand: "Any brand", recent: [] }, says({ category: "question", reply: "Thanks for asking first. That one is with the owner now.", needsOwner: true, reason: "sensitive", ownerQuestion: "What do you want to do?", draft: null }));
+      expect(out).toMatchObject({ category: "sensitive", reply: "Thanks for asking first. That one is with the owner now.", escalate: { reason: "sensitive", ownerQuestion: "What do you want to do?", draft: null } });
+    }
+  });
+
+  it("keeps a promise or a time out of that line: one more try, then the plain one", async () => {
+    for (const line of ["The owner will refund you.", "It's with the owner, expect an answer tomorrow.", "Sure, go ahead and resell it."]) expect(withOwnerProblem(line)).not.toBeNull();
+    expect(withOwnerProblem(WITH_OWNER_REPLY)).toBeNull();
+    const call = says({ category: "question", reply: "The owner will refund you tomorrow.", needsOwner: true, reason: "sensitive" });
+    const out = await decideDm({ text: "refund me", brand: "Any brand", recent: [] }, call);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(out).toMatchObject({ reply: WITH_OWNER_REPLY, escalate: { reason: "sensitive" } });
+  });
+
+  it("follows the account's own setting, and still tells the owner when no model can be reached", async () => {
+    const sensitive = says({ category: "question", reply: "That is with the owner now.", needsOwner: true, reason: "sensitive" });
+    const input = { text: "please delete my account", brand: "Any brand", recent: [] };
+    expect(await decideDm({ ...input, style: "hold" }, sensitive)).toMatchObject({ reply: null, escalate: { reason: "sensitive" } });
+    expect((await decideDm({ ...input, style: "handoff" }, sensitive))?.reply).toBe(HANDOFF_REPLY);
+    const down = vi.fn(async () => { throw new Error("no model"); });
+    expect(await decideDm(input, down)).toMatchObject({ category: "sensitive", reply: null, escalate: { reason: "sensitive" } });
+    await expect(decideDm({ ...input, text: "how do shopping lists work" }, down)).rejects.toThrow("no model");
   });
 
   it("finds the docs section that matches the question", () => {

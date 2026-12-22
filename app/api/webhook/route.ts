@@ -6,13 +6,15 @@ import {
   parseMessageEvents,
   parsePostbackEvents,
   parseReadEvents,
+  parseTouchEvents,
   verifyWebhookSignature,
   type WebhookCommentEvent,
   type WebhookMessageEvent,
   type WebhookPostbackEvent,
   type WebhookReadEvent,
+  type WebhookTouchEvent,
 } from "@/lib/meta/webhook";
-import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from "@/lib/queue/client";
+import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME, TOUCH_JOB_NAME } from "@/lib/queue/client";
 
 /**
  * Meta's webhook for the Instagram accounts. GET is the one-time subscription
@@ -23,6 +25,8 @@ import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from "@/lib/queue/cli
 
 /** Someone read an opening DM but didn't tap its button: send the next step anyway after this long. */
 const READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
+/** Our own sends are on the timeline by then, so an echo is matched to its send instead of being taken for the owner's hand. */
+const TOUCH_DELAY_MS = 30_000;
 const COMMENT_JOB_NAME = "process-comment";
 
 type DmQueue = ReturnType<typeof getDMQueue>;
@@ -116,12 +120,14 @@ async function queueJobs(payload: unknown, eventId: string) {
   const postbacks = parsePostbackEvents(payload as Payload<typeof parsePostbackEvents>);
   const messages = parseMessageEvents(payload as Payload<typeof parseMessageEvents>);
   const reads = parseReadEvents(payload as Payload<typeof parseReadEvents>);
+  const touches = parseTouchEvents(payload as Payload<typeof parseTouchEvents>);
 
-  await attributeToWorkspace(eventId, [...comments, ...messages]);
+  await attributeToWorkspace(eventId, [...comments, ...messages, ...touches]);
   for (const comment of comments) await queueComment(queue, comment);
   for (const postback of postbacks) await queuePostback(queue, postback);
   for (const message of messages) await queueMessage(queue, message);
   for (const read of reads) await queueReadFallbacks(queue, read);
+  for (const touch of touches) await queueTouch(queue, touch);
 }
 
 /**
@@ -203,6 +209,12 @@ function queueMessage(queue: DmQueue, message: WebhookMessageEvent) {
     },
     { jobId: `message_${message.instagramAccountId}_${messageKey}` }
   );
+}
+
+/** Something said that is only recorded on the person's timeline (lib/person/touches.ts). */
+function queueTouch(queue: DmQueue, touch: WebhookTouchEvent) {
+  const key = Buffer.from(touch.id).toString("base64url");
+  return queue.add(TOUCH_JOB_NAME, touch, { delay: TOUCH_DELAY_MS, jobId: `touch_${touch.kind}_${touch.instagramAccountId}_${key}` });
 }
 
 /**

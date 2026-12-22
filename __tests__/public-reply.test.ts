@@ -17,8 +17,10 @@ describe("smart public replies", () => {
 
   it("falls back to a rotation message the post hasn't had", () => {
     const pool = ["Sent! Check your DMs", "In your inbox now"];
-    expect(pickFallback(pool, ["Sent! Check your DMs"], () => 0)).toBe("In your inbox now");
-    expect(pickFallback(pool, pool, () => 0)).toBe("Sent! Check your DMs");
+    expect(pickFallback(pool, ["Sent! Check your DMs"], [], () => 0)).toBe("In your inbox now");
+    expect(pickFallback(pool, pool, [], () => 0)).toBe("Sent! Check your DMs");
+    // Everything was used on the post: the person still never gets the same one twice.
+    expect(pickFallback(pool, pool, ["Sent! Check your DMs"], () => 0)).toBe("In your inbox now");
     expect(pickFallback([], [])).toBeNull();
   });
 

@@ -1,4 +1,5 @@
 import { graphRequest, graphUrl } from "./graph";
+import { noteOurSend } from "./our-sends";
 
 /**
  * Sending on Instagram's messaging API: private replies to comments, direct
@@ -43,8 +44,10 @@ function postToMessages<T = SentMessage>(accessToken: string, accountId: string,
   return graphRequest<T>(graphUrl(`${accountId}/messages`), { method: "POST", bearer: accessToken, body });
 }
 
-function send(accessToken: string, accountId: string, recipient: Recipient, message: object) {
-  return postToMessages(accessToken, accountId, { recipient, message });
+async function send(accessToken: string, accountId: string, recipient: Recipient, message: object) {
+  const sent = await postToMessages(accessToken, accountId, { recipient, message });
+  await noteOurSend(sent?.message_id);
+  return sent;
 }
 
 const fitTitle = (title: string) => title.slice(0, BUTTON_TITLE_MAX);

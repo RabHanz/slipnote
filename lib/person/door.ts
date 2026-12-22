@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
+import { sameWords } from "@/lib/utils/same-words";
 import { publishEvent } from "@/lib/webhooks";
 import { isOwnerHand, type ActorChain, type Principal, type Producer } from "./actor";
 
@@ -9,7 +10,7 @@ import { isOwnerHand, type ActorChain, type Principal, type Producer } from "./a
  * pure and decides; writeMemory() stores what it admitted. The harness sets the
  * account and the person from where the turn ran, whatever a model chose.
  */
-export type MemoryKind = "fact" | "preference" | "intent" | "stage" | "open_question" | "state" | "owner_answer" | "owner_ruling";
+export type MemoryKind = "fact" | "preference" | "intent" | "stage" | "open_question" | "state" | "running_joke" | "owner_answer" | "owner_ruling";
 export type Candidate = {
   workspaceId: string;
   instagramAccountId: string;
@@ -29,6 +30,8 @@ export type Candidate = {
   chainOfRead: Array<{ kind: string; ref: string }> | null;
   evidenceRefs: string[];
   scope?: "client" | "job";
+  /** What the model says the row touches, in any language. It can only raise the door's own reading. */
+  sensitivity?: Admitted["sensitivity"];
   sourceNature?: "real_record" | "draft" | "creative" | "test";
 };
 
@@ -53,6 +56,7 @@ const SECRET = /\b(sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{
 const STATE_KINDS: MemoryKind[] = ["state", "intent", "open_question", "stage"];
 // shortcut: a state-like reading expires after 14 days until a measured rule per kind exists (31.6, lens D).
 const STATE_TTL_MS = 14 * 24 * 3600_000;
+const JOKE_TTL_MS = 90 * 24 * 3600_000;
 
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -73,10 +77,11 @@ export function hasCardNumber(text: string): boolean {
 }
 
 export function sensitivityOf(text: string): Admitted["sensitivity"] {
-  if (/[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ()-]{7,}\d/.test(text)) return "identifier";
-  if (/\b(sick|ill|diagnos|pregnan|therapy|medication|depress|anxiety|disab|cancer|surgery)\w*/i.test(text)) return "health";
+  // "as of 2026-12-22" is a date, not a phone number.
+  if (/[^\s@]+@[^\s@]+\.[^\s@]+|\+?\d[\d ()-]{7,}\d/.test(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ""))) return "identifier";
+  if (/\b(sick(ness)?|ill(ness)?|diagnos\w*|pregnan\w*|miscarr\w*|therap(y|ist)|medication|depress(ed|ion)|anxiety|disab(led|ility)|cancer|surgery|hospital|passed away|funeral)\b/i.test(text)) return "health";
   if (/\b(salary|income|debt|loan|bank|paid|payment|price|budget|\$\d|\d+ ?(usd|gbp|pkr|eur|aed))\b/i.test(text)) return "money";
-  if (/\b(husband|wife|son|daughter|kids?|children|mother|father|mom|mum|dad|family|baby|pregnan)\w*/i.test(text)) return "family";
+  if (/\b(husband|wife|sons?|daughters?|kids?|child|children(?!['’]s (?:books?|clothes|toys))|mother|father|mom|mum|dad|family|baby|beti|ammi|abbu|hij[oa]s?|espos[oa])\b/i.test(text)) return "family";
   return "ordinary";
 }
 
@@ -146,7 +151,9 @@ export function admit(c: Candidate, now = new Date()): Verdict {
   const tainted = (c.chainOfRead ?? []).some((r) => ["other-tenant", "other-brand", "outside-web", "outside-file", "outside-agent", "import"].includes(r.kind));
   if (tainted || (model && c.chainOfRead === null)) hold = "awaiting-person";
 
-  const expiresAt = STATE_KINDS.includes(c.kind) ? new Date(now.getTime() + STATE_TTL_MS) : null;
+  const ttl = STATE_KINDS.includes(c.kind) ? STATE_TTL_MS : c.kind === "running_joke" ? JOKE_TTL_MS : null;
+  const expiresAt = ttl ? new Date(now.getTime() + ttl) : null;
+  const read = sensitivityOf(`${statement} ${c.quote ?? ""}`);
   const scope = c.scope ?? "client";
   return {
     ok: true,
@@ -155,7 +162,7 @@ export function admit(c: Candidate, now = new Date()): Verdict {
       tier,
       confirmation,
       hold,
-      sensitivity: sensitivityOf(`${statement} ${c.quote ?? ""}`),
+      sensitivity: read === "ordinary" ? (c.sensitivity ?? read) : read,
       statement,
       expiresAt,
       consent,
@@ -183,6 +190,12 @@ export async function writeMemory(c: Candidate): Promise<{ id: string; hold: str
   const open = { workspaceId: c.workspaceId, instagramAccountId: c.instagramAccountId, personId: c.personId, validTo: null };
   const same = await prisma.memoryRow.findFirst({ where: { ...open, payloadHash: v.payloadHash }, select: { id: true, hold: true } });
   if (same) return same;
+  // The model puts the same fact in new words each time; one row holds it.
+  if (c.personId && c.actorChain[0]?.kind === "agent_own") {
+    const notes = await prisma.memoryRow.findMany({ where: { ...open, kind: c.kind }, select: { id: true, hold: true, statement: true }, take: 100 });
+    const near = notes.find((n) => sameWords(n.statement, v.statement) >= 0.75);
+    if (near) return { id: near.id, hold: near.hold };
+  }
   const created = await prisma.memoryRow.create({
     data: {
       workspaceId: c.workspaceId,
@@ -228,6 +241,33 @@ export async function writeMemory(c: Candidate): Promise<{ id: string; hold: str
   }
   await publishEvent(c.workspaceId, "memory.written", memoryFeedPayload({ ...c, ...v, id: created.id, recordedAt: created.recordedAt }));
   return { id: created.id, hold: created.hold };
+}
+
+/**
+ * Close what a later message settled: a question they answered, a fact they
+ * corrected, a plan that is done. Closed, never erased, and only this person's
+ * own words or a reading of them (D and E): the owner's rows are the owner's.
+ */
+export async function settleMemory(input: { workspaceId: string; instagramAccountId: string; personId: string; ids: string[]; by: string | null; actorChain: ActorChain }): Promise<void> {
+  const rows = await prisma.memoryRow.findMany({
+    where: { workspaceId: input.workspaceId, instagramAccountId: input.instagramAccountId, personId: input.personId, id: { in: input.ids }, tier: { in: ["D", "E"] }, validTo: null },
+    select: { id: true },
+  });
+  if (rows.length === 0) return;
+  await prisma.memoryRow.updateMany({
+    where: { workspaceId: input.workspaceId, id: { in: rows.map((r) => r.id) } },
+    data: { validTo: new Date(), closedBy: "settled", ...(input.by ? { supersededById: input.by } : {}) },
+  });
+  for (const row of rows) {
+    await publishEvent(input.workspaceId, "memory.updated", {
+      memory_id: row.id,
+      contract: "sdts.v5.memory_row",
+      action: "settled",
+      superseded_by: input.by,
+      actor_chain: input.actorChain,
+      at: new Date().toISOString(),
+    });
+  }
 }
 
 /** The signed feed's body for a memory row: the V5 row contract's field names (5.4 item 21). */

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { GEMINI_LEARN_SCHEMA } from "./learn";
 
 /**
  * One short model call for Smart replies, returning the raw JSON text.
@@ -41,6 +42,7 @@ const GEMINI_SCHEMA = {
     publicReply: { type: "STRING", nullable: true },
     dmOpener: { type: "STRING", nullable: true },
     offer: { type: "INTEGER", nullable: true },
+    ...GEMINI_LEARN_SCHEMA,
   },
   required: ["category", "publicReply", "dmOpener", "offer"],
 };

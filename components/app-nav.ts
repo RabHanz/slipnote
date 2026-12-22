@@ -80,7 +80,8 @@ const matches = (pathname: string, href: string) =>
 export function sectionFor(pathname: string): NavSection | null {
   return (
     sections.find((s) => s.pages.some((p) => matches(pathname, p.href))) ??
-    (/^\/(automations|posts)\b/.test(pathname) ? sections[1] : null)
+    (/^\/(automations|posts)\b/.test(pathname) ? sections[1] : null) ??
+    (matches(pathname, "/people") ? (sections.find((s) => s.label === "People") ?? null) : null)
   );
 }
 
@@ -89,6 +90,7 @@ export function titleFor(pathname: string): string {
   if (/^\/campaigns\/[^/]+\/edit$/.test(pathname)) return "Edit keyword";
   if (/^\/campaigns\/[^/]+$/.test(pathname)) return "Keyword";
   if (pathname.startsWith("/posts/")) return "Post";
+  if (pathname.startsWith("/people/")) return "Person";
   if (pathname.startsWith("/settings/account")) return "Account";
   const section = sectionFor(pathname);
   const page = section?.pages.find((p) => matches(pathname, p.href));

@@ -25,6 +25,7 @@ vi.mock("react", async (orig) => ({
   ...(await import("./support/hooks")).hooks,
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => m.search }));
+vi.mock("next/link", () => ({ default: (p: Record<string, unknown>) => ({ type: "a", props: p }) }));
 vi.mock("@/components/account-select", () => ({ default: stub("account-select") }));
 vi.mock("@/components/smart-replies-panel", () => ({ default: stub("smart-replies") }));
 vi.mock("@/components/needs-you-panel", () => ({ default: stub("needs-you") }));

@@ -51,7 +51,7 @@ export function insightsOf(input: {
     ["customer", of("conversion.recorded").filter((e) => str((e.data as Record<string, unknown>)?.kind) === "purchase")],
     ["lead", [...of("lead.captured"), ...of("conversion.recorded")]],
     ["clicked", of("link.clicked")],
-    ["received", of("dm.sent", "message.sent")],
+    ["received", of("dm.sent", "message.sent").filter((e) => !(e.data as Record<string, unknown> | null)?.attachment)],
     ["engaged", of("comment.received", "comment.matched", "message.received", "button.tapped")],
   ];
   const reached = ladder.find(([, rows]) => rows.length > 0);

@@ -3,12 +3,16 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { workspaceHas } from "@/lib/entitlements";
 import { getCommentThread } from "@/lib/meta/client";
-import { briefFor, loadRecord } from "@/lib/person/context";
+import { loadRecord, publicBrief, type PublicBrief } from "@/lib/person/context";
+import { remember } from "@/lib/person/remember";
 import type { PostContext } from "@/lib/posts/brief";
 import { postContextFor } from "@/lib/posts/brief-store";
 import { notifyWorkspace } from "@/lib/notify";
 import { BUDGET_REACHED, decideSmartReply, type SmartDecision } from "@/lib/smart/decide";
 import { readAgain, sendAgain } from "@/lib/smart/read-again";
+import { settledRows } from "@/lib/smart/learn";
+import { pickSections, type Section } from "@/lib/smart/dm-answer";
+import { loadKnowledge } from "@/lib/knowledge/sources";
 import { noteWaiting } from "@/lib/smart/owner-digest";
 import { pickFallback, writePublicReply } from "@/lib/smart/public-reply";
 import type { ThreadLine } from "@/lib/smart/post-rules";
@@ -48,25 +52,33 @@ export async function scheduleSmartRetry(job: Job<ProcessCommentJob>): Promise<v
   );
 }
 
+type PersonSeen = { brief: PublicBrief | null; personId: string | null; accountName: string | null };
+
 /**
- * The person record for a comment reply or a DM opener (lib/person/context.ts):
- * what this account already knows and did with this commenter. Never throws.
+ * What a public reply may know of this commenter (lib/person/context.ts):
+ * everything said in public both ways and what is remembered from it, never
+ * the words of a DM. Never throws.
  */
-async function personContext(
-  workspaceId: string,
-  accountRowId: string,
-  igsid: string
-): Promise<{ brief: string; accountName: string | null }> {
+async function personContext(campaign: Campaign, comment: ProcessCommentJob): Promise<PersonSeen> {
   try {
     const [record, account] = await Promise.all([
-      loadRecord({ workspaceId, instagramAccountId: accountRowId, igsid }),
-      prisma.instagramAccount.findUnique({ where: { id: accountRowId }, select: { name: true, username: true } }),
+      loadRecord({ workspaceId: campaign.workspaceId, instagramAccountId: campaign.instagramAccountId, igsid: comment.commenterId }),
+      prisma.instagramAccount.findUnique({ where: { id: campaign.instagramAccountId }, select: { name: true, username: true } }),
     ]);
-    return { brief: briefFor(record), accountName: account?.name ?? account?.username ?? null };
+    return { brief: publicBrief(record, comment.commentText, comment.commentId), personId: record.personId, accountName: account?.name ?? account?.username ?? null };
   } catch (error) {
     console.log(`${LOG} Person context not read:`, formatError(error));
-    return { brief: "", accountName: null };
+    return { brief: null, personId: null, accountName: null };
   }
+}
+
+/** Passages of the account's own pages for a comment that says something: its own words first, then what its post is about. */
+async function accountKnows(accountRowId: string, commentText: string, post: PostContext | null): Promise<Section[]> {
+  if ((commentText.match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) return [];
+  const chunks = (await loadKnowledge(accountRowId).catch(() => null))?.chunks ?? [];
+  const own = pickSections(chunks, commentText, 2_000);
+  const about = `${commentText} ${(post?.caption ?? "").slice(0, 600)}`;
+  return [...own, ...pickSections(chunks.filter((c) => !own.includes(c)), about, 3_000)];
 }
 
 const THREAD_WAIT_MS = 4_000;
@@ -116,8 +128,9 @@ export async function choosePublicReply(
     select: { publicReplyText: true },
   });
   const used = said.map((row) => row.publicReplyText as string);
+  const person = await personContext(campaign, comment);
+  const told = person.brief?.said ?? [];
   if (campaign.smartPublicReplyEnabled && (await workspaceHas(campaign.workspaceId, "smart_replies"))) {
-    const person = await personContext(campaign.workspaceId, campaign.instagramAccountId, comment.commenterId);
     const { post, thread } = await commentSurroundings(campaign, comment);
     const written = await writePublicReply({
       username: comment.commenterName,
@@ -126,13 +139,14 @@ export async function choosePublicReply(
       thread,
       brandVoice: campaign.instagramAccount.brandVoice,
       accountName: person.accountName,
-      personBrief: person.brief,
+      personBrief: person.brief?.text,
+      said: told,
       used,
       onUsage: (usage) => void recordUse({ id: campaign.instagramAccountId, workspaceId: campaign.workspaceId }, "public_reply", comment.commentId, usage),
     });
     if (written) return written;
   }
-  return pickFallback(pool, used);
+  return pickFallback(pool, used, told);
 }
 
 type StoredReading = Prisma.SmartReplyGetPayload<object>;
@@ -188,15 +202,11 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
   }
   if (!open) return null;
 
-  const recent = await prisma.smartReply.findMany({
-    where: { instagramAccountId: campaign.instagramAccountId, publicReply: { not: null } },
-    orderBy: { createdAt: "desc" },
-    take: 8,
-    select: { publicReply: true },
-  });
-  const person = await personContext(campaign.workspaceId, campaign.instagramAccountId, comment.commenterId);
+  const recent = await recentReplies(campaign.instagramAccountId, comment.mediaId);
+  const person = await personContext(campaign, comment);
   const account = campaign.instagramAccount;
   const { post, thread } = await commentSurroundings(campaign, comment);
+  const knows = await accountKnows(campaign.instagramAccountId, comment.commentText, post);
   const decision = await decideSmartReply(
     {
       commentText: comment.commentText,
@@ -209,9 +219,11 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
       igUserId: account.instagramId,
       brandVoice: account.brandVoice,
       accountName: person.accountName,
-      personBrief: person.brief,
+      personBrief: person.brief?.text,
+      said: person.brief?.said,
+      knows,
       resourceDescription: campaign.smartResourceDescription,
-      recentReplies: recent.map((r) => r.publicReply as string),
+      recentReplies: recent,
       provider: account.smartProvider,
       dailyLimit: account.smartDailyLimit,
       onUsage: (usage) => void recordUse({ id: campaign.instagramAccountId, workspaceId: campaign.workspaceId }, "comment", comment.commentId, usage),
@@ -236,6 +248,13 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
     sendResource: decision.sendResource,
     status,
     note: decision.note ?? null,
+    // What the owner sees under "why" on the person's page.
+    evidence: {
+      why: decision.learned?.why ?? null,
+      events: person.brief?.evidence.events ?? [],
+      memory: person.brief?.evidence.memory ?? [],
+      knowledge: knows.map((k) => k.title),
+    },
   };
   await prisma.smartReply.upsert({
     where: { automationId_commentId: { automationId: answers.id, commentId: comment.commentId } },
@@ -252,6 +271,14 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
     },
     update: reading,
   });
+  if (decision.learned && person.personId) {
+    await remember(
+      { workspaceId: campaign.workspaceId, instagramAccountId: campaign.instagramAccountId, personId: person.personId },
+      { channel: "public-comment", eventKey: `comment:${comment.commentId}`, text: comment.commentText },
+      decision.learned.facts,
+      settledRows(decision.learned.settled, person.brief?.recalled ?? [])
+    );
+  }
   if (status === "PENDING_APPROVAL") {
     const who = comment.commenterName ? `@${comment.commenterName}` : "someone";
     await notifyWorkspace(campaign.workspaceId, "holds", { title: `A reply to ${who} is waiting for your OK`, body: comment.commentText.slice(0, 200), url: "/inbox?view=smart" }, "held-replies");
@@ -260,6 +287,19 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
     await noteWaiting(campaign.workspaceId, `this account may write ${account.smartDailyLimit} smart replies a day and today's are used up. The rest are read tomorrow, or sooner if you raise the limit in Settings.`);
   }
   return status === "SENT" ? decision : null;
+}
+
+/** What was posted lately, newest first: under this post, then anywhere on the account. Held words nobody saw do not count. */
+async function recentReplies(instagramAccountId: string, mediaId: string): Promise<string[]> {
+  const read = (where: Prisma.SmartReplyWhereInput, take: number) =>
+    prisma.smartReply.findMany({
+      where: { instagramAccountId, publicReply: { not: null }, status: { in: ["SENT", "APPROVED"] }, ...where },
+      orderBy: { createdAt: "desc" },
+      take,
+      select: { publicReply: true },
+    });
+  const [here, anywhere] = await Promise.all([read({ mediaId }, 12), read({}, 8)]);
+  return [...new Set([...here, ...anywhere].map((r) => r.publicReply as string))];
 }
 
 /**

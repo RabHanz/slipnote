@@ -2,9 +2,10 @@
  * Instagram webhook intake: signature verification and parsing of the raw
  * payload into the events the route queues.
  *
- * Every parser reads only `object: "instagram"` payloads and drops anything the
- * connected account did itself (its own comments, echoes, self-messages): acting
- * on those would make the account reply to itself.
+ * Every parser that leads to an answer drops anything the connected account did
+ * itself (its own comments, echoes, self-messages): acting on those would make
+ * the account reply to itself. parseTouchEvents reads exactly those, for the
+ * person's timeline only; nothing is ever sent because of one.
  *
  * Adding a new signal is one small parser: map `feedChanges(payload, fields)`
  * (for `changes`) or `inboundMessaging(payload)` (for `messaging` items sent by
@@ -92,7 +93,7 @@ const IGNORED_MESSAGE_FLAGS = ["is_echo", "is_deleted", "is_unsupported"] as con
 type InboundMessage = Partial<Record<(typeof IGNORED_MESSAGE_FLAGS)[number], boolean>> & {
   mid?: string;
   text?: string;
-  attachments?: { type?: string; payload?: { url?: string } }[];
+  attachments?: { type?: string; payload?: { url?: string; title?: string; generic?: { elements?: { title?: string; subtitle?: string }[] } } }[];
   /** Present on a reply to one of the account's stories. */
   reply_to?: { mid?: string; story?: Party & { url?: string } };
   /** Present when the person tapped one of our quick-reply buttons. */
@@ -162,6 +163,27 @@ export interface WebhookMessageEvent extends AccountEvent {
   quickReplyPayload?: string;
   ref?: string;
   adId?: string;
+}
+
+/**
+ * Something said that needs no answer but belongs on the person's timeline: the
+ * account's own reply under a comment (`reply`) or DM (`sent`), typed by hand or
+ * by us; a photo or a shared reel with no words from them (`received`); a
+ * message they took back (`unsent`).
+ */
+export interface WebhookTouchEvent extends AccountEvent {
+  kind: "reply" | "sent" | "received" | "unsent";
+  /** The comment's or the message's id. */
+  id: string;
+  text: string;
+  /** What was sent when it was not plain words: ig_reel, image, template... */
+  attachment?: string;
+  /** The other side of the DM, by IGSID. */
+  personIgsid?: string;
+  /** A reply: the comment it answers, and the post. */
+  parentId?: string;
+  mediaId?: string;
+  at: number;
 }
 
 /** An event about one person (by IGSID) in the account's DMs. */
@@ -356,3 +378,40 @@ export function parseReadEvents(payload: WebhookPayload): WebhookReadEvent[] {
     item.read ? { instagramAccountId, userId: senderId, watermark: item.read.watermark } : undefined
   );
 }
+
+/** The words of an attachment: a template's text, or the caption of a shared post. */
+function attachmentText(message: InboundMessage): string {
+  const payload = message.attachments?.[0]?.payload;
+  const cards = payload?.generic?.elements ?? [];
+  return [payload?.title, ...cards.flatMap((c) => [c.title, c.subtitle])].filter(Boolean).join(" ").trim();
+}
+
+/** Parse what belongs on a person's timeline and is never answered (see WebhookTouchEvent). */
+export function parseTouchEvents(payload: WebhookPayload): WebhookTouchEvent[] {
+  const replies = collect(feedChanges(payload, COMMENT_FIELDS), ({ entry, value }): WebhookTouchEvent | undefined => {
+    const id = value?.id ?? value?.comment_id;
+    if (!id || !entry.id || value.from?.id !== entry.id || !value.parent_id || !value.text) return undefined;
+    return { instagramAccountId: entry.id, kind: "reply", id, text: value.text, parentId: value.parent_id, mediaId: value.media?.id ?? value.media_id, at: toMs(entry.time) };
+  });
+  const messages = instagramEntries(payload).flatMap((entry) =>
+    collect(entry.messaging ?? [], ({ message, sender, recipient, timestamp }): WebhookTouchEvent | undefined => {
+      if (!message?.mid || !entry.id || !sender?.id || sender.id === recipient?.id) return undefined;
+      const ours = message.is_echo === true || sender.id === entry.id;
+      const personIgsid = ours ? recipient?.id : sender.id;
+      if (!personIgsid || personIgsid === entry.id) return undefined;
+      const base = { instagramAccountId: entry.id, id: message.mid, personIgsid, at: toMs(timestamp ?? entry.time) };
+      if (message.is_deleted) return { ...base, kind: "unsent", text: "" };
+      if (message.is_unsupported) return undefined;
+      const attachment = message.attachments?.[0]?.type;
+      const text = message.text?.trim() || attachmentText(message);
+      if (ours) return text || attachment ? { ...base, kind: "sent", text, ...(attachment ? { attachment } : {}) } : undefined;
+      // Their words, a story mention and an ad's first message are parseMessageEvents' to handle.
+      const answered = Boolean(message.text?.trim()) || Boolean(message.referral) || message.attachments?.some((a) => a.type === "story_mention");
+      return !answered && attachment ? { ...base, kind: "received", text, attachment } : undefined;
+    })
+  );
+  return [...replies, ...messages];
+}
+
+/** Meta sends seconds on some deliveries and milliseconds on others. */
+const toMs = (t: number | undefined) => (!t ? Date.now() : t < 1e12 ? t * 1000 : t);

@@ -19,12 +19,15 @@ import {
   getRedisConnection,
   MESSAGE_JOB_NAME,
   POSTBACK_JOB_NAME,
+  TOUCH_JOB_NAME,
   type DmQueueJob,
   type ProcessCommentJob,
   type ProcessFollowUpJob,
   type ProcessMessageJob,
   type ProcessPostbackJob,
 } from "./client";
+import type { WebhookTouchEvent } from "@/lib/meta/webhook";
+import { recordTouch } from "@/lib/person/touches";
 import { processComment } from "./dm-worker/comment";
 import { processFollowUp } from "./dm-worker/follow-up";
 import { processMessage } from "./dm-worker/message";
@@ -47,6 +50,8 @@ function processJob(job: Job<DmQueueJob>): Promise<void> {
       return processFollowUp(job as Job<ProcessFollowUpJob>);
     case MESSAGE_JOB_NAME:
       return processMessage(job as Job<ProcessMessageJob>);
+    case TOUCH_JOB_NAME:
+      return recordTouch(job.data as WebhookTouchEvent).then(() => undefined);
     default:
       // "process-comment", the webhook and the comment sweep queue it.
       return processComment(job as Job<ProcessCommentJob>);

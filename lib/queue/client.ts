@@ -5,6 +5,7 @@
  */
 import { Queue } from "bullmq";
 import Redis from "ioredis";
+import type { WebhookTouchEvent } from "@/lib/meta/webhook";
 
 let redis: Redis | null = null;
 let dmQueue: Queue<DmQueueJob> | null = null;
@@ -97,8 +98,9 @@ export interface ProcessMessageJob {
   adId?: string;
 }
 
-export type DmQueueJob = ProcessCommentJob | ProcessPostbackJob | ProcessFollowUpJob | ProcessMessageJob;
+export type DmQueueJob = ProcessCommentJob | ProcessPostbackJob | ProcessFollowUpJob | ProcessMessageJob | WebhookTouchEvent;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
+export const TOUCH_JOB_NAME = "record-touch";

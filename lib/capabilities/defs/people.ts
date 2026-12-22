@@ -25,7 +25,7 @@ export const peopleCapabilities = [
     area: "People",
     title: "A person's whole record",
     description:
-      "One person across every account and channel: identities, every touch (comments, DMs both ways, taps, clicks, leads, sales), what is remembered about them with its source and tier, escalations, and insights: a summary, their stage and intent with the events behind each, and a next best action as a plan. Insights are written rules, labelled hypotheses. Find them by person_id, username, email, or contact_id with instagramAccountId; instagramAccountId alone narrows it to that account's view.",
+      "One person across every account and channel: identities, every touch (comments, DMs both ways, taps, clicks, leads, sales), the conversation in order with who typed each of our lines and why it says what it says, what is remembered about them with its source and tier, escalations, and insights: a summary, their stage and intent with the events behind each, and a next best action as a plan. Insights are written rules, labelled hypotheses. Find them by person_id, username, email, or contact_id with instagramAccountId; instagramAccountId alone narrows it to that account's view.",
     scope: "read",
     rest: { method: "GET", path: "/people/{id}" },
     input: z.object({ id: z.string().min(1).describe("person_id, or 'find' to look up by the other fields"), username: q(), email: q(), contact_id: q(), instagramAccountId: q() }),

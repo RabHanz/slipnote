@@ -3,10 +3,11 @@
 /**
  * Funnel: for each post, keyword, campaign, partner or link, how many people
  * reached each step and what they were worth. Below it, the trail: every
- * recorded event with where it came from. Pick a person to read their journey.
- * All three read the event spine (lib/spine), the same data agents get.
+ * recorded event with where it came from. Pick a person to open their page.
+ * Both read the event spine (lib/spine), the same data agents get.
  */
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import AccountSelect from "@/components/account-select";
 import type { AccountOption } from "@/components/account-select";
@@ -50,11 +51,6 @@ interface SpineEvent {
   valueCents: number | null;
   currency: string | null;
   data: { username?: string } | null;
-}
-interface Journey {
-  person_id: string;
-  identities: Array<{ kind: string; value: string }>;
-  events: SpineEvent[];
 }
 
 /** How each event reads after the person's name. Unknown types show as they are. */
@@ -110,10 +106,6 @@ export default function FunnelPage() {
   const [rows, setRows] = useState<FunnelLine[] | null>(null);
   const [totals, setTotals] = useState<FunnelLine | null>(null);
   const [trail, setTrail] = useState<SpineEvent[] | null>(null);
-  const [person, setPerson] = useState<string | null>(null);
-  const [lastJourney, setLastJourney] = useState<Journey | null>(null);
-  // A journey fetched for someone else is not this person's: show loading until theirs arrives.
-  const journey = lastJourney?.person_id === person ? lastJourney : null;
 
   const accountQuery = accountId === "all" ? "" : `&instagramAccountId=${accountId}`;
 
@@ -135,10 +127,6 @@ export default function FunnelPage() {
   }, [grouping, days, accountQuery]);
 
   useEffect(() => loadInto(`/api/events?limit=60${accountQuery}`, setTrail, []), [accountQuery]);
-
-  useEffect(() => {
-    if (person) loadInto<Journey>(`/api/journey?person_id=${person}`, setLastJourney, { person_id: person, identities: [], events: [] });
-  }, [person]);
 
   const groupLabel = GROUPINGS.find((g) => g.id === grouping)?.label;
 
@@ -192,9 +180,8 @@ export default function FunnelPage() {
       <FunnelTable rows={rows} totals={totals} groupLabel={groupLabel} linkPosts={grouping === "post"} />
 
       <section className="space-y-3">
-        <h2 className="label-mono">{person ? "One person's journey" : "The trail: latest events and where each came from"}</h2>
-        {person && <JourneyHeader identities={journey?.identities} onBack={() => setPerson(null)} />}
-        <EventList events={person ? (journey?.events ?? null) : trail} onPickPerson={person ? null : setPerson} />
+        <h2 className="label-mono">The trail: latest events and where each came from</h2>
+        <EventList events={trail} />
       </section>
     </div>
   );
@@ -264,27 +251,7 @@ function FunnelTable({ rows, totals, groupLabel, linkPosts }: { rows: FunnelLine
   );
 }
 
-function JourneyHeader({ identities, onBack }: { identities?: Journey["identities"]; onBack: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 text-sm">
-      <button onClick={onBack} className="text-accent hover:underline">
-        &larr; Back to the trail
-      </button>
-      {identities?.map(({ kind, value }) => {
-        // An Instagram id is stored as "<account>:<id>"; the person's own id is the second part.
-        const instagram = kind === "igsid";
-        return (
-          <span key={`${kind}:${value}`} className="rounded-full border border-border px-2 py-0.5 text-xs text-muted">
-            {instagram ? "Instagram id" : kind}: {instagram ? value.split(":")[1] : value}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The trail, or one person's journey when `onPickPerson` is null. */
-function EventList({ events, onPickPerson }: { events: SpineEvent[] | null; onPickPerson: ((personId: string) => void) | null }) {
+function EventList({ events }: { events: SpineEvent[] | null }) {
   if (events === null) return <p className="text-sm text-muted">Loading…</p>;
   if (events.length === 0) return <p className="rounded border border-border p-6 text-sm text-muted">No events yet.</p>;
   return (
@@ -292,7 +259,7 @@ function EventList({ events, onPickPerson }: { events: SpineEvent[] | null; onPi
       {events.map((e) => (
         <li key={e.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm">
           <span className="w-40 shrink-0 text-xs text-muted">{formatTime(e.occurredAt)}</span>
-          {onPickPerson && <Who event={e} onPick={onPickPerson} />}
+          <Who event={e} />
           <span className="text-foreground">
             {EVENT_WORDS[e.type] ?? e.type}
             {e.valueCents !== null ? ` ${formatMoney(e.valueCents, e.currency ?? "USD")}` : ""}
@@ -307,12 +274,12 @@ function EventList({ events, onPickPerson }: { events: SpineEvent[] | null; onPi
   );
 }
 
-function Who({ event, onPick }: { event: SpineEvent; onPick: (personId: string) => void }) {
+function Who({ event }: { event: SpineEvent }) {
   const { personId } = event;
   if (!personId) return <span className="text-muted">{event.actor === "system" ? "Slipnote" : "someone"}</span>;
   return (
-    <button onClick={() => onPick(personId)} className="font-medium text-foreground hover:underline">
+    <Link href={`/people/${personId}`} className="font-medium text-foreground hover:underline">
       {event.data?.username ? `@${event.data.username}` : "someone"}
-    </button>
+    </Link>
   );
 }

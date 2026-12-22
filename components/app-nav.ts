@@ -89,6 +89,7 @@ export function titleFor(pathname: string): string {
   if (/^\/campaigns\/[^/]+\/edit$/.test(pathname)) return "Edit keyword";
   if (/^\/campaigns\/[^/]+$/.test(pathname)) return "Keyword";
   if (pathname.startsWith("/posts/")) return "Post";
+  if (pathname.startsWith("/people/")) return "Person";
   if (pathname.startsWith("/settings/account")) return "Account";
   const section = sectionFor(pathname);
   const page = section?.pages.find((p) => matches(pathname, p.href));

@@ -282,4 +282,20 @@ describe("every genuine comment gets an answer", () => {
     const chat = await decideSmartReply(input("lovely", { ...ENGAGEMENT, offers }), memoryStore(), answer({ category: "chat", publicReply: "Thank you!", dmOpener: null, offer: 1 }));
     expect(chat).toMatchObject({ offerId: null, sendResource: false });
   });
+
+  it("never tells the same person the same thing twice, and answers from what the account knows", async () => {
+    const calls: string[] = [];
+    const lines = ["Told you the cat runs this place", "The boss has spoken, then"];
+    const call = (async (o: { system: string }) => {
+      calls.push(o.system);
+      return JSON.stringify({ category: "chat", publicReply: lines[calls.length - 1], dmOpener: null, offer: null, facts: [{ kind: "running_joke", statement: "Their cat runs the account", quote: "the cat says hi", sensitivity: "ordinary" }, { kind: "work", statement: "Runs a cat hotel", quote: "the cat says hi" }, { kind: "nonsense" }], settled: [1, "x"], why: "They brought the cat back." });
+    }) as never;
+    const out = await decideSmartReply(input("the cat says hi", { keywords: [], personBrief: "- m1 [fact] Has a cat", said: ["I told you, the cat runs this place!"], knows: [{ title: "Setup", body: "Works in any phone browser" }] }), memoryStore(), call);
+    expect(out.publicReply).toBe("The boss has spoken, then");
+    expect(calls[0]).toContain("Works in any phone browser");
+    expect(calls[0]).toContain("- m1 [fact] Has a cat");
+    expect(calls[1]).toContain("this same person was already told that");
+    // A label the model made up is still a fact; a malformed one is dropped, and the reply beside it stands.
+    expect(out.learned).toEqual({ facts: [{ kind: "running_joke", statement: "Their cat runs the account", quote: "the cat says hi", sensitivity: "ordinary" }, { kind: "fact", statement: "Runs a cat hotel", quote: "the cat says hi" }], settled: [1], why: "They brought the cat back." });
+  });
 });

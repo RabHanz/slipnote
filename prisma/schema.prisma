@@ -623,6 +623,8 @@ model SmartReply {
   sendResource       Boolean
   status             SmartReplyStatus
   note               String?
+  /// Why the reply says what it says: { why, events, memory, knowledge }, the rows it was built on.
+  evidence           Json?
   approvedAt         DateTime?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt

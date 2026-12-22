@@ -24,10 +24,12 @@ vi.mock("@/lib/meta/client", () => ({
   plainMetaError: (e: unknown, fallback: string) => `${fallback} (${(e as Error).message})`,
 }));
 
+vi.mock("@/lib/spine/record", () => ({ recordEvent: async (e: Record<string, unknown>) => (m.log.push(["record", e.key, e.actor, (e.data as { text: string }).text]), null) }));
+
 import { GET, POST } from "../lib/capabilities/handlers/conversations";
 import type { CapabilityContext } from "../lib/capabilities/core";
 
-const ctx = { workspaceId: "ws1" } as unknown as CapabilityContext;
+const ctx = { workspaceId: "ws1", userId: "usr1", actor: { kind: "person" } } as unknown as CapabilityContext;
 const NOW = new Date("2026-12-14T10:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000).toISOString();
 
@@ -115,6 +117,7 @@ describe("conversations.reply", () => {
       ["messages", "plain(enc)", "c1"],
       ["slot", "ig_me"],
       ["send", "plain(enc)", "ig_me", "ig_them", "hi"],
+      ["record", "msg:mid", "owner", "hi"],
     ]);
   });
 

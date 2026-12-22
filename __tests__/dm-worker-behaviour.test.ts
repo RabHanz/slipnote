@@ -61,7 +61,8 @@ const m = vi.hoisted(() => {
     writePublicReply: fn(),
     loadRecord: fn(),
     assemble: fn(),
-    briefFor: fn(),
+    publicBrief: fn(),
+    settleMemory: fn(),
     writeMemory: fn(),
     openEscalation: fn(),
     emitEvent: fn(),
@@ -98,6 +99,7 @@ vi.mock("@/lib/queue/client", () => ({
   POSTBACK_JOB_NAME: "process-postback",
   FOLLOWUP_JOB_NAME: "process-followup",
   MESSAGE_JOB_NAME: "process-message",
+  TOUCH_JOB_NAME: "record-touch",
 }));
 vi.mock("bullmq", () => ({
   Worker: function Worker(name: string, processor: unknown, options: unknown) {
@@ -117,14 +119,15 @@ vi.mock("@/lib/entitlements", () => ({ workspaceHas: m.workspaceHas, withCampaig
 vi.mock("@/lib/smart/decide", async (orig) => ({ ...(await orig<typeof import("../lib/smart/decide")>()), decideSmartReply: m.decideSmartReply }));
 vi.mock("@/lib/notify", () => ({ notifyWorkspace: m.notifyWorkspace }));
 vi.mock("@/lib/smart/store", () => ({ redisSmartStore: { store: true } }));
-vi.mock("@/lib/smart/dm-answer", () => ({ decideDm: m.decideDm }));
+vi.mock("@/lib/smart/dm-answer", async (orig) => ({ ...(await orig<typeof import("../lib/smart/dm-answer")>()), decideDm: m.decideDm }));
+vi.mock("@/lib/knowledge/sources", () => ({ loadKnowledge: vi.fn(async () => ({ chunks: [{ title: "Setup", body: "The guide runs on any phone browser.", url: null }] })) }));
 vi.mock("@/lib/smart/public-reply", async (orig) => ({
   ...(await orig<typeof import("../lib/smart/public-reply")>()),
   writePublicReply: m.writePublicReply,
 }));
 vi.mock("@/lib/knowledge/brain", () => ({ accountBrain: vi.fn(async () => ({ knowledge: "k" })) }));
-vi.mock("@/lib/person/context", () => ({ loadRecord: m.loadRecord, assemble: m.assemble, briefFor: m.briefFor }));
-vi.mock("@/lib/person/door", () => ({ writeMemory: m.writeMemory }));
+vi.mock("@/lib/person/context", () => ({ loadRecord: m.loadRecord, assemble: m.assemble, publicBrief: m.publicBrief, saidTo: () => ["Hi before"] }));
+vi.mock("@/lib/person/door", () => ({ writeMemory: m.writeMemory, settleMemory: m.settleMemory }));
 vi.mock("@/lib/person/escalate", () => ({ openEscalation: m.openEscalation }));
 vi.mock("@/lib/outgoing-webhook", () => ({ emitEvent: m.emitEvent }));
 vi.mock("@/lib/integrations", () => ({ pushLead: m.pushLead }));
@@ -313,9 +316,9 @@ beforeEach(() => {
   m.decideDm.mockResolvedValue(null);
   m.writePublicReply.mockResolvedValue(null);
   m.loadRecord.mockResolvedValue({ personId: "p1", username: "sam", events: [] });
-  m.assemble.mockReturnValue({ used: { events: ["e1"], memory: [] }, dropped: 0 });
-  m.briefFor.mockReturnValue("brief");
-  m.writeMemory.mockResolvedValue(undefined);
+  m.assemble.mockReturnValue({ used: { events: ["e1"], memory: [] }, dropped: 0, recalled: ["mem_1", "mem_2"] });
+  m.publicBrief.mockReturnValue({ text: "brief", said: ["Told you"], evidence: { events: ["e1"], memory: ["mem_1"] }, recalled: ["mem_1"] });
+  m.writeMemory.mockResolvedValue({ id: "mem_new", hold: "none" });
   m.openEscalation.mockResolvedValue(undefined);
   m.emitEvent.mockResolvedValue(undefined);
   m.pushLead.mockResolvedValue(undefined);
@@ -740,6 +743,7 @@ describe("comment: the public reply leg", () => {
       brandVoice: null,
       accountName: "brand",
       personBrief: "brief",
+      said: ["Told you"],
       used: [],
     });
     expect(m.meta.sendCommentReply).toHaveBeenLastCalledWith("plain_enc", "cm_1", "Written for you");
@@ -750,7 +754,7 @@ describe("comment: the public reply leg", () => {
     m.loadRecord.mockRejectedValue(new Error("no record"));
     await run(commentJob());
     expect(log).toHaveBeenCalledWith("[DM Worker] Person context not read:", "no record");
-    expect(m.writePublicReply).toHaveBeenCalledWith(expect.objectContaining({ accountName: null, personBrief: "" }));
+    expect(m.writePublicReply).toHaveBeenCalledWith(expect.objectContaining({ accountName: null, personBrief: undefined, said: [] }));
   });
 });
 
@@ -944,9 +948,9 @@ describe("comment: smart replies", () => {
     await run(commentJob());
     expect(m.prisma.smartReply.findMany).toHaveBeenCalledWith({ where: { commentId: "cm_1", automationId: "c1" } });
     expect(m.prisma.smartReply.findMany).toHaveBeenCalledWith({
-      where: { instagramAccountId: "row_1", publicReply: { not: null } },
+      where: { instagramAccountId: "row_1", publicReply: { not: null }, status: { in: ["SENT", "APPROVED"] }, mediaId: expect.stringMatching(/^media_/) },
       orderBy: { createdAt: "desc" },
-      take: 8,
+      take: 12,
       select: { publicReply: true },
     });
     expect(m.decideSmartReply).toHaveBeenCalledWith(
@@ -963,6 +967,8 @@ describe("comment: smart replies", () => {
         brandVoice: null,
         accountName: "Brand",
         personBrief: "brief",
+        said: ["Told you"],
+        knows: expect.any(Array),
         resourceDescription: "the guide",
         recentReplies: ["Earlier"],
         provider: "gemini",
@@ -979,6 +985,7 @@ describe("comment: smart replies", () => {
       sendResource: true,
       status: "SENT",
       note: null,
+      evidence: { why: null, events: ["e1"], memory: ["mem_1"], knowledge: expect.any(Array) },
     };
     expect(m.prisma.smartReply.upsert).toHaveBeenCalledWith({
       where: { automationId_commentId: { automationId: "c1", commentId: "cm_1" } },
@@ -1817,8 +1824,8 @@ describe("message: when no campaign answers", () => {
       brand: "@brand",
       brandVoice: "calm",
       knowledge: "k",
-      recent: ["earlier", ""],
-      context: { used: { events: ["e1"], memory: [] }, dropped: 0 },
+      recent: ["Hi before"],
+      context: { used: { events: ["e1"], memory: [] }, dropped: 0, recalled: ["mem_1", "mem_2"] },
       post: null,
       onUsage: expect.any(Function),
       style: "partial",
@@ -1857,6 +1864,7 @@ describe("message: when no campaign answers", () => {
         category: "question",
         learned_from: "doc",
         evidence: { tools: [] },
+        built_on: { why: null, events: ["e1"], memory: [] },
         actor_chain: expect.any(Array),
         principal: expect.anything(),
         producer: { provider: "slipnote", model: null, promptVersion: expect.any(String) },
@@ -1906,7 +1914,14 @@ describe("message: when no campaign answers", () => {
       ],
       evidenceRefs: ["ev_1"],
     });
-    expect(log).toHaveBeenCalledWith("[DM Worker] Memory not written:", "fenced");
+    expect(log).toHaveBeenCalledWith("[memory] not written:", "fenced");
+  });
+
+  it("closes what the message settled, and keeps why the answer says what it says", async () => {
+    m.decideDm.mockResolvedValue({ category: "chat", reply: "Glad it works.", facts: [], settled: [2, 9], why: "They asked last week whether it would work." });
+    await run(messageJob({ messageText: "it works now" }));
+    expect(m.settleMemory).toHaveBeenCalledWith(expect.objectContaining({ personId: "p1", instagramAccountId: "row_1", ids: ["mem_2"], by: null }));
+    expect(m.recordEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "message.sent", data: expect.objectContaining({ built_on: { why: "They asked last week whether it would work.", events: ["e1"], memory: [] } }) }));
   });
 
   it("hands what a person must handle to the owner, and sends nothing else in its place", async () => {

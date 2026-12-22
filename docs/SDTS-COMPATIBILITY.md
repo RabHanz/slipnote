@@ -13,8 +13,9 @@ the record can be exported one to one into Keptsight's person record, and lists 
 |---|---|---|
 | `Person` | One human across your accounts. `mergedIntoId` when folded into another | 6.2 identity resolution |
 | `PersonIdentity` | One identifier per row: `igsid` (`<account row id>:<scoped id>`), `username`, `email`, `phone`, `contact_id` | 6.2; 6.3 identifiers |
-| `JourneyEvent` | Every touch, both ways: comment, DM received (with its words), DM sent (campaign or answer), button, click, lead, conversion, escalation opened and answered, merge, split. Stable id, idempotent `key`, `occurredAt` and `recordedAt`, `actor`, `origin`, `parentId`/`rootId` | 4.x event spine; 29.4 actor; 31.9 slot 6 (timeline) |
+| `JourneyEvent` | Every touch, both ways: comment, public reply (ours or typed by the owner), DM received (with its words), DM sent (campaign, answer, or typed by the owner), shared posts and photos, button, click, lead, conversion, escalation opened and answered, merge, split. Stable id, idempotent `key`, `occurredAt` and `recordedAt`, `actor`, `origin`, `parentId`/`rootId` | 4.x event spine; 29.4 actor; 31.9 slot 6 (timeline) |
 | `MemoryRow` | What is remembered: facts, preferences, intents, stage, open questions, short-lived state about a person (`layer: note`), and the owner's answers and rulings for the account (`layer: knowledge` / `ruling`, no person) | 5.4 item 21 memory row contract; 31.7 write door; 31.17 owner controls |
+| `SmartReply.evidence` | Why a public reply says what it says: `why` (one sentence), the ids of the `events` and `memory` rows it was given, and the titles of the `knowledge` passages | 5.4 item 20 action record; 31.9 |
 | `Escalation` | A DM that needed the owner: why, the question for the owner, the drafted reply, what was sent meanwhile, the answer, and the memory row the answer became | 5.4 item 20 action record (its own row); 31.12 the person in the loop |
 | `InstagramAccount.brandVoice` | The account's voice and the owner's rulings on what a reply may say. Data, never code | 31.9 slot 2 (who we are); 31.4 "no tenant in the code" |
 | `InstagramAccount.escalationReply` | What the person hears while the owner is asked: `partial` (default), `hold`, `handoff` | 31.12 |
@@ -30,15 +31,15 @@ the record can be exported one to one into Keptsight's person record, and lists 
 | `id` | `memory_id` | cuid, stable |
 | `workspaceId`, `instagramAccountId` | `tenant`, `brand` | Every read filters on both (32.4). Two accounts in one workspace never see each other's rows |
 | `personId` | `subject` | null means account knowledge; the door refuses a person-less row from anyone but the owner |
-| `layer`, `kind` | `layer`, `kind` | `note` / `knowledge` / `ruling`; `fact`, `preference`, `intent`, `stage`, `open_question`, `state`, `owner_answer`, `owner_ruling` |
+| `layer`, `kind` | `layer`, `kind` | `note` / `knowledge` / `ruling`; `fact`, `preference`, `intent`, `stage`, `open_question`, `state`, `running_joke`, `owner_answer`, `owner_ruling` |
 | `statement`, `question` | `statement`, `question` | `question` is what was asked when the owner answered; it is how the answer is found again |
-| `validFrom`, `validTo`, `recordedAt`, `expiresAt` | bitemporal pair, `recorded_at`, `expires_at` | State, intent, stage and open questions expire after 14 days |
-| `supersededById`, `closedBy` | `superseded_by` | A new owner answer to the same question closes the old one |
+| `validFrom`, `validTo`, `recordedAt`, `expiresAt` | bitemporal pair, `recorded_at`, `expires_at` | State, intent, stage and open questions expire after 14 days, a running joke after 90 |
+| `supersededById`, `closedBy` | `superseded_by` | A new owner answer to the same question closes the old one. A person's own later message closes a row with `closedBy: settled` (an open question answered, a plan done, a fact corrected); the row stays |
 | `tier`, `confirmation`, `quoteRef` | `tier` A–E, `confirmation`, `quote_ref` | Owner: B, stated. Person's own words: D. Model reading: D only when its quote is found in the person's message by code, else E |
 | `principal`, `actorChain`, `producer` | `principal`, `actor_chain`, `producer` | 29.4 hops: `person`, `operator`, `agent_delegate`, `agent_own`, `tool`, `system`, `external`, each with `verified` |
-| `chainOfRead` | `chain_of_read` | What the turn had read. Anything from outside (web, file, another tenant, another brand, another agent, an import), or an unknown read, holds the row |
+| `chainOfRead` | `chain_of_read` | What the turn had read. Anything from outside (web, file, another tenant, another brand, another agent, an import), or an unknown read, holds the row. The first hop also says where it was heard: `public-comment` or `customer-message`. Only the first may reach a public reply |
 | `evidenceRefs` | `evidence_refs` | Event ids, escalation id |
-| `sourceNature`, `sensitivity`, `scope` | same | `sensitivity` is set at the door: identifier, health, money, family, ordinary |
+| `sourceNature`, `sensitivity`, `scope` | same | `sensitivity` is set at the door: identifier, health, money, family, ordinary. The writer may name a stricter one than the door reads, never a looser one |
 | `hold`, `holdBy`, `holdAt` | `hold` | `awaiting-person` (the door held it), `withheld` (the owner did) |
 | `consent` | `consent` | `{ purpose: "service.conversation", allowed, ruleRef }` |
 | `payloadHash` | `payload_hash` | sha256 of account, person, scope, question and statement. A repeat write changes nothing |
@@ -53,7 +54,8 @@ the record can be exported one to one into Keptsight's person record, and lists 
 - refuses a fact about a person written as account knowledge, and an owner answer pinned to a person;
 - an agent relaying the owner (an API key, MCP) is tier B but held until the owner, signed in, releases it (29.4
   rule 2: a claimed hop is not the owner's hand);
-- holds anything read from outside content (the fence on `chainOfRead`).
+- holds anything read from outside content (the fence on `chainOfRead`);
+- folds a note that says the same as a live one into it, so a person told twice is remembered once.
 
 ### The assembler (V5 31.9)
 
@@ -61,7 +63,22 @@ the record can be exported one to one into Keptsight's person record, and lists 
 `KnowledgeSource`, ranked together; see below), (4) the owner's answers and rulings that match the message (relevance floor 0.25), (5) what is
 remembered about this person, tier first, (6) the timeline both ways, newest first within its budget. Budgets are
 in characters (6,000 / 6,000 / 24,000) and the assembler reports what it used and what it dropped, which is logged with
-every decision. Consumers: DM answers, and a short brief for comment replies and DM openers.
+every decision. Consumers: DM answers (`assemble`) and public replies (`publicBrief`).
+
+When a timeline is longer than its budget, the newest lines stay and so do the older ones that share words with the
+message being answered (`pickLines`).
+
+**What a public reply may know** is decided in code before the model sees anything. The words of a DM, and anything
+remembered from one, are left out; the reply knows only that the two of them also write in private. Health, family
+and contact details are left out unless the comment being answered raises them. The lines already said to the person,
+DMs included, are still compared with the new one, so nothing is said to them twice, and a word leaned on for the
+third time sends the reply back once.
+
+### The owner's view (31.17, 9.1 step 1)
+
+`/people/{id}` in the app, `people.get` for agents: `conversation` is every touch in order, who typed ours (Slipnote or
+the owner, by hand), replies still waiting for an OK, and under each reply why it says what it says. What is
+remembered sits beside it with "Don't use" and "Forget" (`memory.update`).
 
 ### Insights (V5 9.1, 2.2)
 
@@ -81,6 +98,10 @@ Body and signature as in `docs/provenance.md` ("The signed event feed"). New in 
 |---|---|---|---|
 | `message.received` | a DM arrives | `text` (up to 2,000 characters), `igsid`, `contact_id`, `person` via provenance | 4.x; 31.9 slot 6 |
 | `message.sent` | an answer goes out, by the model or by the owner | `text`, `by` (`model` / `owner`), `actor_chain`; from the model also `principal`, `producer` (with the prompt version), `learned_from` | 29.4; 5.4 item 20 |
+| `message.sent`, `reply.sent` (extended) | the owner typed it in Instagram, or in the inbox | `by: owner`, `message_id` or `comment_id`, `actor_chain` with the hop `operator`, `via: instagram`, `verified: platform`: Meta vouches for the account, not for which person held the phone | 29.4 |
+| `message.sent` (extended) | the model answered | `built_on`: `why`, `events`, `memory`, as on `SmartReply.evidence` | 5.4 item 20 |
+| `message.received` (extended) | a photo, a shared post or reel | `kind: attachment`, `attachment` (Instagram's own type), the post's caption when there is one | 4.x |
+| `message.received` (changed) | the person took a message back | `unsent: true`; the words go, and the memory built on them is closed and emptied | 31.17; 6.3 erasure |
 | `escalation.opened` | a DM needs the owner | `escalation_id`, `reason`, `owner_question`, `draft`, `sent_meanwhile`, `actor_chain` | 31.12; 5.4 item 20 |
 | `escalation.answered` | the owner answered from the draft | `escalation_id`, `remember` (`account` / `person` / `none`), `memory_id`, `actor_chain` | 31.12; 31.7 |
 | `memory.written` | a row passed the door | the whole row in V5 field names, `contract: sdts.v5.memory_row` | 5.4 item 21 |
@@ -200,6 +221,19 @@ refused a split with that reason.
    31.7 prefers a separate extractor model; the door's tiering (D only with a verified quote, else E) is the stopgap.
 7. **Outcome data for predictions.** Stage, intent and next best action are rules. Turning them into predictions needs
    labelled outcomes (a reply that led to a purchase or not) which neither side has yet.
+
+12. **Both sides of every channel.** The connector also needs `reply.sent` and the hand-typed `message.sent`, with `by`
+    kept: a reply the owner typed is stronger evidence of voice than one the model wrote.
+13. **Where a thing was heard, as a field.** Slipnote reads it from the first hop of `chain_of_read`. Keptsight should keep
+    it on the memory row (public or private), so no channel ever repeats in public what was said in private.
+14. **The `running_joke` kind and the `settled` reason** in its memory vocabulary, or a mapping to `preference` and
+    `superseded`.
+15. **Evidence on public replies.** `SmartReply.evidence` is a row in Slipnote, not an event on the feed. It leaves
+    through `people.get`; a connector that only follows the feed does not see it.
+
+Not covered by Slipnote today, so not in the record either: a mention of the account in a comment on somebody else's
+post (Instagram sends ids only), a like, and a follow outside the follow step of a campaign (Instagram does not send
+one).
 
 ### Knowledge, skills and tools: build once, then elevate
 

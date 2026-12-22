@@ -5,6 +5,7 @@
  * newest first, and one-tap approval for the ones waiting on you.
  */
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SmartReplyItem } from "@/lib/capabilities/handlers/smart-replies";
 import { postJson } from "@/lib/post-json";
@@ -74,7 +75,13 @@ function Comment({ item }: { item: SmartReplyItem }) {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-        <span className="font-medium text-foreground">@{item.commenterName ?? "someone"}</span>
+        {item.commenterName ? (
+          <Link href={`/people/find?username=${encodeURIComponent(item.commenterName)}`} className="font-medium text-foreground hover:underline">
+            @{item.commenterName}
+          </Link>
+        ) : (
+          <span className="font-medium text-foreground">someone</span>
+        )}
         <span className="rounded-full border border-border px-2 py-0.5">{CATEGORY_LABEL[item.category] ?? item.category}</span>
         <span>{STATUS_LABEL[item.status] ?? item.status}</span>
         <span>· {item.automationName}</span>

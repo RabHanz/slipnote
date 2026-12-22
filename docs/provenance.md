@@ -183,7 +183,9 @@ arrived: **proven**, **not proven yet** (signed in, nothing has ever arrived) or
 ## History
 
 `npm run spine:backfill` puts the delivery log, captured leads and link clicks from before the spine onto it. It can
-run again safely, and nothing it writes is sent to a webhook. Two things history cannot say: which post an old
+run again safely, and nothing it writes is sent to a webhook. It also reads the stored webhook deliveries for what was
+said by hand: the owner's own replies and DMs, shared posts, comments nobody answered. With `-- --instagram` it asks
+Instagram for the last 90 days as well. Two things history cannot say: which post an old
 comment was on, and who opened an old link.
 
 `npm run spine:check` runs one person's whole journey against a scratch Postgres and checks the funnel, conversions,

@@ -81,14 +81,17 @@ describe("smart reply decision", () => {
 
   it("drops a reply with a link, or one that repeats a recent reply", async () => {
     const withLink = answer({ category: "question", publicReply: "See example.com", dmOpener: null });
-    expect((await decideSmartReply(input("how long does this take to read?"), memoryStore(), withLink)).publicReply).toBeNull();
+    const linked = await decideSmartReply(input("how long does this take to read?"), memoryStore(), withLink);
+    expect(linked.publicReply).not.toContain("example.com");
+    expect(linked.note).toContain("has a link");
     const repeat = answer({ category: "question", publicReply: "Check your DMs!", dmOpener: null });
     const d = await decideSmartReply(
       input("is this for beginners or not really?", { recentReplies: ["check your DMs"] }),
       memoryStore(),
       repeat
     );
-    expect(d.publicReply).toBeNull();
+    expect(d.publicReply).not.toMatch(/check your dms/i);
+    expect(d.note).toContain("repeats a reply");
   });
 
   it("falls back to the template flow when the model times out or the budget is spent", async () => {
@@ -156,7 +159,9 @@ describe("what may share a cached answer", () => {
   it("never says something is in their DMs when nothing goes out", async () => {
     for (const line of ["Just sent it to your DMs, enjoy.", "Check your DMs!", "Sent! It should be waiting for you."]) {
       const d = await decideSmartReply(input("where do i get the printable", engagement), memoryStore(), answer({ category: "keyword_in_sentence", publicReply: line, dmOpener: null }));
-      expect(d).toMatchObject({ sendResource: false, publicReply: null });
+      expect(d).toMatchObject({ sendResource: false, source: "fallback", ignore: false });
+      expect(d.publicReply).not.toBe(line);
+      expect(d.note).toContain("claims a DM");
     }
     const invited = await decideSmartReply(input("how much is it", engagement), memoryStore(), answer({ category: "question", publicReply: "Send us a DM and we'll help.", dmOpener: null }));
     expect(invited.publicReply).toBe("Send us a DM and we'll help.");
@@ -167,6 +172,114 @@ describe("what may share a cached answer", () => {
   it("may point at the bio only for someone who asks where to find it", async () => {
     const say = answer({ category: "question", publicReply: "It's free through the link in bio.", dmOpener: null });
     expect((await decideSmartReply(input("where do i get the printable", engagement), memoryStore(), say)).publicReply).toContain("link in bio");
-    expect((await decideSmartReply(input("so cute", engagement), memoryStore(), say)).publicReply).toBeNull();
+    expect((await decideSmartReply(input("so cute", engagement), memoryStore(), say)).publicReply).not.toContain("link in bio");
+  });
+});
+
+/*
+ * Owner, 22 Dec 2026: "I have had comments on my reels and they weren't replied
+ * back to." The model had written a good reply to each; one emoji too many had
+ * thrown it away, with no reason kept and no second try. The wording below is
+ * the kind that was lost, invented.
+ */
+const GENUINE = [
+  "Yippeeeee", "I was the first to like it. Your niece Zoya", "Told you, your niece was first again",
+  "❤️", "🔥🔥🔥", "👏👏🙌", "😂", "😭😭", "😡", "nice", "Wow", "Mashallah", "so proud of you beta", "uncle this is so good",
+  "bhai kamaal kar diya", "Qué bueno, me encanta", "ما شاء الله", "first!", "this is literally me every monday", "my cat could do this",
+  "is this your real desk?", "how long did it take you to make this?", "does it work on android", "I don't like the music tbh", "bro what", "Zoya was here", "@sam_makes look at this", "…",
+];
+const ENGAGEMENT = { keywords: [] as string[], mediaId: "post_1", brandVoice: "Short and casual.", accountName: "Sam | Software" };
+
+describe("every genuine comment gets an answer", () => {
+  /** What the model may do wrong, over and over: each of these ended in silence before. */
+  const WRONG: Record<string, string | null> = {
+    "an emoji too many": "That made my day 😄🎉🎉",
+    "a link": "It's all on example.com",
+    "a guess at who they are": "Thank you sis, you are the best",
+    "a sales line": "Download it and subscribe",
+    "a DM that nobody sent": "Check your DMs!",
+    "the product's name": "The Sam app says thanks",
+    "nothing at all": null,
+    "far too many words": "word ".repeat(40),
+  };
+  for (const [wrong, publicReply] of Object.entries(WRONG)) {
+    it(`when the model keeps writing ${wrong}`, async () => {
+      for (const text of GENUINE) {
+        const model = answer({ category: /\?|^how|^does/.test(text) ? "question" : "chat", publicReply, dmOpener: null });
+        const d = await decideSmartReply(input(text, { ...ENGAGEMENT, recentReplies: ["Glad you like it 😄", "Thanks 🙏"] }), memoryStore(), model);
+        expect(d, text).toMatchObject({ ignore: false, sendResource: false });
+        expect(d.publicReply, text).toBeTruthy();
+        expect(d.publicReply, text).not.toMatch(/example\.com|sis\b|subscribe|DMs!|Sam app/);
+      }
+    });
+  }
+
+  it("asks again with the reason, and posts the second try", async () => {
+    const prompts: string[] = [];
+    const model = vi.fn(async ({ system }: { system: string }) => {
+      prompts.push(system);
+      return JSON.stringify({ category: "chat", publicReply: prompts.length === 1 ? "Thank you sis!" : "Two in a row, impressive.", dmOpener: null });
+    });
+    const d = await decideSmartReply(input("Zoya was here first again", ENGAGEMENT), memoryStore(), model);
+    expect(d).toMatchObject({ publicReply: "Two in a row, impressive.", source: "model", ignore: false });
+    expect(d.note).toContain("guesses gender or family role");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Thank you sis!");
+    expect(prompts[1]).toContain("was not posted");
+  });
+
+  it("takes an emoji out instead of asking again, and keeps it for someone cheering", async () => {
+    const used = { ...ENGAGEMENT, recentReplies: ["Glad you like it 😄"] };
+    const model = answer({ category: "chat", publicReply: "Winning streak continues 😄", dmOpener: null });
+    const plain = await decideSmartReply(input("Told you, your niece was first again", used), memoryStore(), model);
+    expect(plain.publicReply).toBe("Winning streak continues");
+    const mid = await decideSmartReply(input("told you", used), memoryStore(), answer({ category: "chat", publicReply: "Hi Zoya 👋🏽 It's on record now", dmOpener: null }));
+    expect(mid.publicReply).toBe("Hi Zoya. It's on record now");
+    const cheer = await decideSmartReply(input("Yippeeeee", used), memoryStore(), model);
+    expect(cheer.publicReply).toBe("Winning streak continues 😄");
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads an answer it could not parse once more, and leaves a model that is down to the queue", async () => {
+    let n = 0;
+    const flaky = vi.fn(async () => (n++ === 0 ? "sorry, here you go" : JSON.stringify({ category: "chat", publicReply: "Glad you came by.", dmOpener: null })));
+    expect(await decideSmartReply(input("nice", ENGAGEMENT), memoryStore(), flaky)).toMatchObject({ publicReply: "Glad you came by." });
+    const down = vi.fn(async () => { throw new Error("Gemini 503"); });
+    expect(await decideSmartReply(input("nice", ENGAGEMENT), memoryStore(), down)).toMatchObject({ ignore: true, source: "fallback", note: "model unavailable: Gemini 503" });
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  it("spam and abuse stay silent, and are asked about once", async () => {
+    for (const category of ["spam", "abusive"]) {
+      const model = answer({ category, publicReply: null, dmOpener: null });
+      expect(await decideSmartReply(input("Forward this post to @big.magazine", ENGAGEMENT), memoryStore(), model)).toMatchObject({ ignore: true, publicReply: null, category });
+      expect(model).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("stays out only when the thread shows them talking to someone else", async () => {
+    const model = answer({ category: "chat", publicReply: null, dmOpener: null });
+    const thread = [{ from: "mia", text: "is this the one you meant?" }];
+    expect(await decideSmartReply(input("yes that one", { ...ENGAGEMENT, commenterName: "leo", thread }), memoryStore(), model)).toMatchObject({ ignore: true, note: "they are talking to someone else in the thread" });
+    const withUs = [{ from: "us", text: "Glad you like it" }, { from: "leo", text: "love it" }];
+    expect((await decideSmartReply(input("really do", { ...ENGAGEMENT, commenterName: "leo", thread: withUs }), memoryStore(), model)).publicReply).toBeTruthy();
+  });
+
+  it("does not say the same safe line to everyone", async () => {
+    const said: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const d = await decideSmartReply(input("nice", { ...ENGAGEMENT, recentReplies: [...said].reverse() }), memoryStore(), answer({ category: "chat", publicReply: null, dmOpener: null }));
+      said.push(d.publicReply as string);
+    }
+    expect(new Set(said).size).toBe(4);
+  });
+
+  it("one reading covers the other campaigns: asking for one of them names it", async () => {
+    const offers = [{ id: "c_sheet", keywords: ["SHEET"], description: "the chore sheet" }, { id: "c_guide", keywords: ["GUIDE"], description: "the setup guide" }];
+    const model = answer({ category: "keyword_in_sentence", publicReply: "It's in your DMs.", dmOpener: "Here it is.", offer: 2 });
+    const d = await decideSmartReply(input("can you send me that setup thing", { ...ENGAGEMENT, offers }), memoryStore(), model);
+    expect(d).toMatchObject({ offerId: "c_guide", sendResource: true, publicReply: "It's in your DMs.", dmOpener: "Here it is." });
+    const chat = await decideSmartReply(input("lovely", { ...ENGAGEMENT, offers }), memoryStore(), answer({ category: "chat", publicReply: "Thank you!", dmOpener: null, offer: 1 }));
+    expect(chat).toMatchObject({ offerId: null, sendResource: false });
   });
 });

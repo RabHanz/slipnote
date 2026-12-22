@@ -16,8 +16,8 @@ const m = vi.hoisted(() => {
       dmLog: { findUnique: fn(), findFirst: fn(), upsert: fn(), update: fn(), create: fn(), count: fn(), findMany: fn() },
       instagramAccount: { findUnique: fn() },
       contact: { findUnique: fn(), update: fn() },
-      operationalEvent: { create: fn() },
-      smartReply: { findUnique: fn(), findMany: fn(), count: fn(), create: fn(), updateMany: fn() },
+      operationalEvent: { create: fn(), findFirst: fn() },
+      smartReply: { findMany: fn(), count: fn(), upsert: fn(), update: fn(), updateMany: fn() },
       journeyEvent: { findUnique: fn() },
     },
     meta: {
@@ -56,6 +56,7 @@ const m = vi.hoisted(() => {
     workspaceHas: fn(),
     withCampaignEntitlements: fn(),
     decideSmartReply: fn(),
+    notifyWorkspace: fn(),
     decideDm: fn(),
     writePublicReply: fn(),
     loadRecord: fn(),
@@ -113,7 +114,8 @@ vi.mock("@/lib/spine/record", () => ({ recordEvent: m.recordEvent, settleSpine: 
 vi.mock("@/lib/spine/slip", () => ({ issueSlip: m.issueSlip }));
 vi.mock("@/lib/flow-steps", () => ({ prepareForContact: m.prepareForContact }));
 vi.mock("@/lib/entitlements", () => ({ workspaceHas: m.workspaceHas, withCampaignEntitlements: m.withCampaignEntitlements }));
-vi.mock("@/lib/smart/decide", () => ({ decideSmartReply: m.decideSmartReply }));
+vi.mock("@/lib/smart/decide", async (orig) => ({ ...(await orig<typeof import("../lib/smart/decide")>()), decideSmartReply: m.decideSmartReply }));
+vi.mock("@/lib/notify", () => ({ notifyWorkspace: m.notifyWorkspace }));
 vi.mock("@/lib/smart/store", () => ({ redisSmartStore: { store: true } }));
 vi.mock("@/lib/smart/dm-answer", () => ({ decideDm: m.decideDm }));
 vi.mock("@/lib/smart/public-reply", async (orig) => ({
@@ -278,10 +280,11 @@ beforeEach(() => {
   m.prisma.contact.findUnique.mockResolvedValue(null);
   m.prisma.contact.update.mockResolvedValue({});
   m.prisma.operationalEvent.create.mockResolvedValue({});
-  m.prisma.smartReply.findUnique.mockResolvedValue(null);
   m.prisma.smartReply.findMany.mockResolvedValue([]);
   m.prisma.smartReply.count.mockResolvedValue(0);
-  m.prisma.smartReply.create.mockResolvedValue({});
+  m.prisma.smartReply.upsert.mockResolvedValue({});
+  m.prisma.smartReply.update.mockResolvedValue({});
+  m.prisma.operationalEvent.findFirst.mockResolvedValue(null);
   m.prisma.smartReply.updateMany.mockResolvedValue({ count: 0 });
   m.prisma.lead.upsert.mockResolvedValue({ id: "lead_1" });
   m.prisma.lead.update.mockResolvedValue({});
@@ -934,12 +937,12 @@ describe("comment: smart replies", () => {
 
   it("asks the model with the campaign, the account and the person, and stores its decision", async () => {
     m.prisma.automation.findMany.mockResolvedValue([smart()]);
-    m.prisma.smartReply.findMany.mockResolvedValue([{ publicReply: "Earlier" }]);
+    m.prisma.smartReply.findMany.mockImplementation(async (a: { where: { commentId?: string } }) => (a.where.commentId ? [] : [{ publicReply: "Earlier" }]));
     m.prisma.instagramAccount.findUnique.mockImplementation(async (a: { select?: { name?: boolean } }) =>
       a.select?.name ? { name: "Brand", username: "brand" } : { id: "row_1", workspaceId: "ws_1", accessToken: null, excludedPostCodes: [] }
     );
     await run(commentJob());
-    expect(m.prisma.smartReply.findUnique).toHaveBeenCalledWith({ where: { automationId_commentId: { automationId: "c1", commentId: "cm_1" } } });
+    expect(m.prisma.smartReply.findMany).toHaveBeenCalledWith({ where: { commentId: "cm_1", automationId: "c1" } });
     expect(m.prisma.smartReply.findMany).toHaveBeenCalledWith({
       where: { instagramAccountId: "row_1", publicReply: { not: null } },
       orderBy: { createdAt: "desc" },
@@ -955,6 +958,7 @@ describe("comment: smart replies", () => {
         onUsage: expect.any(Function),
         commenterName: "sam",
         keywords: ["GUIDE"],
+        offers: [],
         igUserId: "ig_1",
         brandVoice: null,
         accountName: "Brand",
@@ -966,8 +970,19 @@ describe("comment: smart replies", () => {
       },
       { store: true }
     );
-    expect(m.prisma.smartReply.create).toHaveBeenCalledWith({
-      data: {
+    const reading = {
+      category: "keyword_in_sentence",
+      source: "model",
+      provider: "gemini",
+      publicReply: "On its way!",
+      dmOpener: "Here you go.",
+      sendResource: true,
+      status: "SENT",
+      note: null,
+    };
+    expect(m.prisma.smartReply.upsert).toHaveBeenCalledWith({
+      where: { automationId_commentId: { automationId: "c1", commentId: "cm_1" } },
+      create: {
         workspaceId: "ws_1",
         instagramAccountId: "row_1",
         automationId: "c1",
@@ -976,15 +991,9 @@ describe("comment: smart replies", () => {
         commenterId: "u1",
         commenterName: "sam",
         commentText: "send the GUIDE please",
-        category: "keyword_in_sentence",
-        source: "model",
-        provider: "gemini",
-        publicReply: "On its way!",
-        dmOpener: "Here you go.",
-        sendResource: true,
-        status: "SENT",
-        note: null,
+        ...reading,
       },
+      update: reading,
     });
     expect(m.prisma.dmLog.create.mock.calls[0][0].data.matchedKeyword).toBe("GUIDE");
   });
@@ -994,7 +1003,7 @@ describe("comment: smart replies", () => {
     m.prisma.smartReply.count.mockResolvedValue(3);
     await run(commentJob());
     expect(m.prisma.smartReply.count).toHaveBeenCalledWith({ where: { automationId: "c1", approvedAt: { not: null } } });
-    expect(m.prisma.smartReply.create.mock.calls[0][0].data.status).toBe("SENT");
+    expect(m.prisma.smartReply.upsert.mock.calls[0][0].create.status).toBe("SENT");
     expect(m.meta.sendPrivateReply).toHaveBeenCalled();
   });
 
@@ -1003,12 +1012,13 @@ describe("comment: smart replies", () => {
     m.decideSmartReply.mockResolvedValue({ ...smartDecision, source: "keyword" });
     await run(commentJob());
     expect(m.prisma.smartReply.count).not.toHaveBeenCalled();
-    expect(m.prisma.smartReply.create.mock.calls[0][0].data.status).toBe("SENT");
+    expect(m.prisma.smartReply.upsert.mock.calls[0][0].create.status).toBe("SENT");
   });
 
   it("acts on an approved decision exactly as approved, with no provider when none was stored", async () => {
     m.prisma.automation.findMany.mockResolvedValue([smart({ openingDmEnabled: true, openingDmMessage: "Open", openingDmButtonLabel: "Go" })]);
-    m.prisma.smartReply.findUnique.mockResolvedValue({
+    m.prisma.smartReply.findMany.mockResolvedValue([{
+      automationId: "c1",
       status: "APPROVED",
       category: "question",
       sendResource: true,
@@ -1016,7 +1026,7 @@ describe("comment: smart replies", () => {
       dmOpener: "Approved opener",
       source: "model",
       provider: null,
-    });
+    }]);
     await run(commentJob());
     expect(m.meta.sendCommentReply).toHaveBeenCalledWith("plain_enc", "cm_1", "Approved words");
     expect(m.meta.sendPrivateReplyWithButton).toHaveBeenCalledWith("plain_enc", "ig_1", "cm_1", "Approved opener\n\nOpen", "Go", "reveal:c1");
@@ -1032,41 +1042,108 @@ describe("comment: smart replies", () => {
     expect(m.meta.sendPrivateReplyWithLinkButton).toHaveBeenCalledWith("plain_enc", "ig_1", "cm_1", "Here you go.\n\nHi sam: https://x.test/g", expect.any(Array));
   });
 
-  it("with no keyword in the comment, the best classification answers and the others are marked", async () => {
+  it("with no keyword in the comment, it is read once for every campaign and the one asked for answers", async () => {
     m.prisma.automation.findMany.mockResolvedValue([
-      smart({ id: "chatty", keywords: ["ZZZ"] }),
-      smart({ id: "asks", keywords: ["YYY"] }),
+      smart({ id: "sheet", keywords: ["ZZZ"], smartResourceDescription: "the sheet" }),
+      smart({ id: "book", keywords: ["YYY"], smartResourceDescription: "the book" }),
+      smart({ id: "engage", keywords: [] }),
     ]);
-    m.decideSmartReply
-      .mockResolvedValueOnce({ ...smartDecision, category: "chat", sendResource: false, matchedKeyword: null })
-      .mockResolvedValueOnce({ ...smartDecision, category: "question", sendResource: false, matchedKeyword: null });
-    await run(commentJob({ commentText: "how does this work?" }));
-    expect(m.prisma.smartReply.updateMany).toHaveBeenCalledWith({
-      where: { commentId: "cm_1", automationId: { in: ["chatty"] }, status: { in: ["SENT", "PENDING_APPROVAL"] } },
-      data: { status: "IGNORED", note: "another campaign answers this comment" },
+    m.decideSmartReply.mockResolvedValue({ ...smartDecision, matchedKeyword: null, offerId: "book" });
+    await run(commentJob({ commentText: "can I have that thing to read?" }));
+    expect(m.decideSmartReply).toHaveBeenCalledTimes(1);
+    expect(m.decideSmartReply.mock.calls[0][0]).toMatchObject({
+      keywords: [],
+      offers: [{ id: "sheet", keywords: ["ZZZ"], description: "the sheet" }, { id: "book", keywords: ["YYY"], description: "the book" }],
     });
-    expect(m.decideSmartReply).toHaveBeenCalledTimes(2);
-    expect(m.prisma.dmLog.create.mock.calls.map((c) => c[0].data.automationId)).toEqual(["asks"]);
-    expect(dmLogUpdates()).toContainEqual({ status: "SKIPPED_NO_MATCH", errorMessage: "Smart reply (question): public reply only, no DM" });
+    expect(m.prisma.smartReply.upsert.mock.calls.map((c) => c[0].create.automationId)).toEqual(["book"]);
+    expect(m.prisma.dmLog.create.mock.calls.map((c) => c[0].data.automationId)).toEqual(["book"]);
+    expect(m.meta.sendPrivateReply).toHaveBeenCalledTimes(1);
   });
 
-  it("when the model is out for only some campaigns, the others decide and nothing is queued", async () => {
-    m.prisma.automation.findMany.mockResolvedValue([smart({ id: "a", keywords: ["ZZZ"] }), smart({ id: "b", keywords: ["YYY"] })]);
-    m.decideSmartReply
-      .mockResolvedValueOnce({ ...smartDecision, source: "fallback", note: "model unavailable: 429", sendResource: false })
-      .mockResolvedValueOnce({ ...smartDecision, matchedKeyword: null });
+  it("does nothing when the reading says to leave it", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart({ keywords: ["ZZZ"] }), smart({ id: "engage", keywords: [] })]);
+    m.decideSmartReply.mockResolvedValue({ ...smartDecision, ignore: true, category: "spam", sendResource: false });
     await run(commentJob({ commentText: "hello there" }));
-    expect(m.queueAdd).not.toHaveBeenCalled();
-    expect(m.prisma.dmLog.create.mock.calls.map((c) => c[0].data.automationId)).toEqual(["b"]);
-    expect(m.prisma.smartReply.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ automationId: { in: ["a"] } }) }));
-  });
-
-  it("does nothing when no smart campaign wants to act", async () => {
-    m.prisma.automation.findMany.mockResolvedValue([smart({ keywords: ["ZZZ"] })]);
-    m.decideSmartReply.mockResolvedValue({ ...smartDecision, ignore: true, category: "spam" });
-    await run(commentJob({ commentText: "hello there" }));
-    expect(m.prisma.smartReply.updateMany).not.toHaveBeenCalled();
+    expect(m.decideSmartReply).toHaveBeenCalledTimes(1);
     expect(m.prisma.dmLog.create).not.toHaveBeenCalled();
+  });
+
+  /** What an earlier pass left, as the reader finds it. */
+  const stored = (over: Record<string, unknown>) =>
+    m.prisma.smartReply.findMany.mockImplementation(async (a: { where: { commentId?: string } }) =>
+      a.where.commentId
+        ? [{ id: "sr_1", automationId: "engage", commentId: "cm_1", status: "IGNORED", category: "chat", source: "model", publicReply: null, dmOpener: null, sendResource: false, provider: null, note: null, updatedAt: new Date(Date.now() - 3600_000), ...over }]
+        : []
+    );
+  const chat = { ...smartDecision, category: "chat", sendResource: false, publicReply: "Love this", matchedKeyword: null };
+
+  it("reads again a comment an earlier pass left in silence, and answers it", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart({ id: "engage", keywords: [] })]);
+    m.decideSmartReply.mockResolvedValue(chat);
+    stored({});
+    await run(commentJob({ commentText: "so good" }));
+    expect(m.meta.sendCommentReply).toHaveBeenCalledWith("plain_enc", "cm_1", "Love this");
+  });
+
+  it("never reads again spam, a rejected reply, or one another campaign sent", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart({ id: "engage", keywords: [] })]);
+    m.prisma.dmLog.findUnique.mockResolvedValue({ status: "SENT", publicReplySentAt: new Date() });
+    for (const over of [{ category: "spam" }, { status: "REJECTED" }, { status: "SENT", automationId: "c1", publicReply: "Hi" }]) {
+      stored(over);
+      await run(commentJob({ commentText: "so good" }));
+    }
+    expect(m.decideSmartReply).not.toHaveBeenCalled();
+    expect(m.meta.sendCommentReply).not.toHaveBeenCalled();
+  });
+
+  it("a public reply Instagram refused is marked failed, the owner is told, and the same words go out later", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart({ id: "engage", keywords: [] })]);
+    m.decideSmartReply.mockResolvedValue(chat);
+    m.meta.sendCommentReply.mockRejectedValueOnce(new Error("limit"));
+    await run(commentJob({ commentText: "so good" }));
+    expect(m.prisma.smartReply.updateMany).toHaveBeenCalledWith({
+      where: { automationId: "engage", commentId: "cm_1", status: { in: ["SENT", "APPROVED"] } },
+      data: { status: "FAILED", note: "not posted: limit" },
+    });
+    expect(m.notifyWorkspace).toHaveBeenCalledWith("ws_1", "failures", expect.objectContaining({ title: "A public reply did not post" }), "failures");
+
+    stored({ status: "FAILED", publicReply: "Love this" });
+    m.prisma.dmLog.findUnique.mockResolvedValue({ status: "SKIPPED_NO_MATCH", publicReplySentAt: null });
+    await run(commentJob({ commentText: "so good" }));
+    expect(m.decideSmartReply).toHaveBeenCalledTimes(1);
+    expect(m.meta.sendCommentReply).toHaveBeenLastCalledWith("plain_enc", "cm_1", "Love this");
+    expect(m.prisma.smartReply.update).toHaveBeenCalledWith({ where: { id: "sr_1" }, data: { status: "SENT", note: null } });
+  });
+
+  it("a DM that failed goes out on the queue's next try, without a second public reply", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart()]);
+    stored({ automationId: "c1", status: "SENT", category: "keyword_in_sentence", sendResource: true, publicReply: "On its way!", dmOpener: "Here you go.", updatedAt: new Date(Date.now() - 5 * 60_000) });
+    m.prisma.dmLog.findUnique.mockResolvedValue({ status: "FAILED", publicReplySentAt: new Date() });
+    await run(commentJob());
+    expect(m.decideSmartReply).not.toHaveBeenCalled();
+    expect(m.meta.sendCommentReply).not.toHaveBeenCalled();
+    expect(m.meta.sendPrivateReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("a job still sending the same comment is not raced", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart()]);
+    stored({ automationId: "c1", status: "SENT", sendResource: true, publicReply: "On its way!", updatedAt: new Date() });
+    m.prisma.dmLog.findUnique.mockResolvedValue({ status: "PENDING", publicReplySentAt: null });
+    await run(commentJob());
+    expect(m.meta.sendPrivateReply).not.toHaveBeenCalled();
+    expect(m.meta.sendCommentReply).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner about a reply held for their OK, and notes the day's limit once", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart({ id: "engage", keywords: [], smartApprovalFirstN: 3 })]);
+    m.decideSmartReply.mockResolvedValue(chat);
+    await run(commentJob({ commentText: "so good" }));
+    expect(m.meta.sendCommentReply).not.toHaveBeenCalled();
+    expect(m.notifyWorkspace).toHaveBeenCalledWith("ws_1", "holds", expect.objectContaining({ title: "A reply to @sam is waiting for your OK" }), "held-replies");
+
+    m.decideSmartReply.mockResolvedValue({ ...chat, ignore: true, publicReply: null, source: "fallback", note: "daily smart-reply budget reached" });
+    await run(commentJob({ commentText: "so good" }));
+    expect(m.prisma.operationalEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ workspaceId: "ws_1", message: expect.stringContaining("50 smart replies a day") }) });
   });
 
   it("a model outage on the keyword campaign itself queues a retry with the original first-seen time", async () => {

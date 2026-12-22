@@ -13,6 +13,11 @@
  *   2. it is not the account's own comment,
  *   3. the account has not replied to it on Instagram already, and
  *   4. this campaign has not finished handling it already (see `unhandled`).
+ * The account-wide engagement campaign (smart replies, no keywords) is owed an
+ * answer to every genuine comment, so for it the sweep takes every comment
+ * without one (`owedAnswers`): never delivered by the webhook, read and left in
+ * silence, or written and refused by Instagram. It starts at the campaign's
+ * sweepFrom; the backlog before that waits for the rewind switch.
  * Each campaign queues at most MAX_QUEUED_PER_SWEEP comments per sweep, oldest
  * first, so a busy post drains over several sweeps instead of in one burst.
  *
@@ -28,6 +33,9 @@ import { prisma } from "@/lib/db/client";
 import { getDMQueue, type ProcessCommentJob } from "@/lib/queue/client";
 import { getRecentMediaComments, getUserMedia, MetaApiError, type InstagramComment } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import { isEngagement } from "@/lib/queue/dm-worker/campaign";
+import { isExcludedPost } from "@/lib/queue/dm-worker/shared";
+import { readAgain, sendAgain } from "@/lib/smart/read-again";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -43,8 +51,15 @@ const MAX_QUEUED_PER_SWEEP = Number(process.env.COMMENT_POLL_MAX_PER_SWEEP ?? 30
 export const REWIND_HOURS = 7 * 24 - 12;
 /** For an any-post campaign: how many of the account's latest posts to read. */
 const RECENT_MEDIA_LIMIT = 10;
+/** Engagement answers per sweep, at uneven gaps: a person answering their comments, not a burst. All of them fit in one sweep interval. */
+const MAX_ENGAGEMENT_PER_SWEEP = 3;
+const engagementGapMs = () => 20_000 + Math.floor(Math.random() * 70_000);
+/** A younger comment is still the webhook's: its job may be reading it now. */
+const SETTLE_MS = 10 * 60_000;
+/** An answer Instagram refused is tried again after this long. */
+const REFUSED_WAIT_MS = HOUR_MS;
 
-const campaignSelect = {
+export const campaignSelect = {
   id: true,
   name: true,
   postId: true,
@@ -54,8 +69,11 @@ const campaignSelect = {
   wholeWordMatch: true,
   publicReplyEnabled: true,
   rewindPending: true,
+  sweepFrom: true,
+  smartRepliesEnabled: true,
+  smartApprovalFirstN: true,
   workspaceId: true,
-  instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true } },
+  instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true, excludedPostCodes: true } },
 } as const;
 
 interface SweptAccount {
@@ -63,9 +81,10 @@ interface SweptAccount {
   instagramId: string;
   username: string;
   accessToken: string;
+  excludedPostCodes: string[];
 }
 
-interface SweptCampaign {
+export interface SweptCampaign {
   id: string;
   name: string;
   postId: string | null;
@@ -75,11 +94,14 @@ interface SweptCampaign {
   wholeWordMatch: boolean;
   publicReplyEnabled: boolean;
   rewindPending: boolean;
+  sweepFrom: Date;
+  smartRepliesEnabled: boolean;
+  smartApprovalFirstN: number;
   instagramAccount: SweptAccount;
 }
 
 /** What one campaign's sweep did; recorded as an operational event. */
-interface SweepStat {
+export interface SweepStat {
   campaign: string;
   keywords: string;
   matched: number;
@@ -93,7 +115,7 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown error";
 }
 
-function emptyStat(campaign: SweptCampaign, keywords: string): SweepStat {
+export function emptyStat(campaign: SweptCampaign, keywords: string): SweepStat {
   return { campaign: campaign.name, keywords, matched: 0, alreadyReplied: 0, enqueued: 0, errors: [] };
 }
 
@@ -102,8 +124,16 @@ export function lookbackSince(nowMs: number, rewindPending: boolean): number {
   return nowMs - (rewindPending ? REWIND_HOURS : LOOKBACK_HOURS) * HOUR_MS;
 }
 
+/** The same for the "every comment" campaign: never past the look-back, and its backlog only while the rewind is on. */
+export function engagementSince(nowMs: number, campaign: Pick<SweptCampaign, "rewindPending" | "sweepFrom">): number {
+  const lookback = nowMs - LOOKBACK_HOURS * HOUR_MS;
+  return campaign.rewindPending ? lookback : Math.max(lookback, campaign.sweepFrom.getTime());
+}
+
 /** A rewind is done once a sweep ran without errors and stayed under the cap, so nothing older is waiting. */
-export function rewindDone(stat: Pick<SweepStat, "enqueued" | "errors">): boolean {
+export function rewindDone(stat: Pick<SweepStat, "enqueued" | "errors">, engagement = false): boolean {
+  // Its queued answers may still fail, so the engagement backlog is done only when a sweep finds nothing owed.
+  if (engagement) return stat.errors.length === 0 && stat.enqueued === 0;
   return stat.errors.length === 0 && stat.enqueued < MAX_QUEUED_PER_SWEEP;
 }
 
@@ -113,16 +143,18 @@ export async function reconcileComments(): Promise<void> {
 
   const nowMs = Date.now();
   const tokens = new TokenCache();
+  const readComments = commentReader();
 
   for (const campaign of campaigns) {
-    const sinceMs = lookbackSince(nowMs, campaign.rewindPending);
-    const stat = await sweepCampaign(campaign, sinceMs, tokens).catch((error): SweepStat => {
+    const engagement = isEngagement(campaign);
+    const sinceMs = engagement ? engagementSince(nowMs, campaign) : lookbackSince(nowMs, campaign.rewindPending);
+    const stat = await sweepCampaign(campaign, sinceMs, tokens, readComments).catch((error): SweepStat => {
       const failed = emptyStat(campaign, campaign.keywords.join(","));
       failed.errors.push(describeError(error));
       return failed;
     });
     await recordSweep(campaign.workspaceId, stat);
-    if (campaign.rewindPending && rewindDone(stat)) {
+    if (campaign.rewindPending && rewindDone(stat, engagement)) {
       await prisma.automation.update({ where: { id: campaign.id }, data: { rewindPending: false } });
     }
   }
@@ -146,7 +178,20 @@ class TokenCache {
   }
 }
 
-async function sweepCampaign(campaign: SweptCampaign, sinceMs: number, tokens: TokenCache): Promise<SweepStat> {
+type CommentReader = typeof getRecentMediaComments;
+
+/** Reads a post's comments once per sweep, however many campaigns cover the post. */
+export function commentReader(): CommentReader {
+  const read = new Map<string, Promise<InstagramComment[]>>();
+  return (token, mediaId, sinceMs) => {
+    const key = `${mediaId}:${sinceMs}`;
+    const comments = read.get(key) ?? getRecentMediaComments(token, mediaId, sinceMs);
+    read.set(key, comments);
+    return comments;
+  };
+}
+
+async function sweepCampaign(campaign: SweptCampaign, sinceMs: number, tokens: TokenCache, readComments: CommentReader): Promise<SweepStat> {
   const stat = emptyStat(campaign, campaign.matchAnyWord ? "(any word)" : campaign.keywords.join(","));
 
   const token = tokens.get(campaign.instagramAccount);
@@ -155,14 +200,26 @@ async function sweepCampaign(campaign: SweptCampaign, sinceMs: number, tokens: T
     return stat;
   }
 
+  const queue = getDMQueue();
+  if (isEngagement(campaign)) {
+    const owed = await owedAnswers(campaign, sinceMs, token, readComments, stat);
+    let delay = 0;
+    for (const { comment, mediaId, parentId } of owed.slice(0, MAX_ENGAGEMENT_PER_SWEEP)) {
+      const job = { ...commentJob(campaign, comment, mediaId), ...(parentId ? { parentId } : {}), ...(comment.timestamp ? { firstSeenAt: comment.timestamp } : {}) };
+      delay += engagementGapMs();
+      await queue.add("process-comment", job, { delay });
+      stat.enqueued += 1;
+    }
+    return stat;
+  }
+
   const mediaIds = await mediaToSweep(campaign, token, stat);
   if (mediaIds.length === 0) return stat;
 
-  const queue = getDMQueue();
   for (const mediaId of mediaIds) {
     let comments: InstagramComment[];
     try {
-      comments = await getRecentMediaComments(token, mediaId, sinceMs);
+      comments = await readComments(token, mediaId, sinceMs);
     } catch (error) {
       stat.errors.push(`Comments ${mediaId}: ${describeError(error)}`);
       continue;
@@ -192,11 +249,75 @@ async function mediaToSweep(campaign: SweptCampaign, token: string, stat: SweepS
   if (!campaign.matchAnyPost) return [];
   try {
     const media = await getUserMedia(token, RECENT_MEDIA_LIMIT, campaign.instagramAccount.instagramId);
-    return media.map((m) => m.id);
+    // The owner answers these by hand.
+    return media.filter((m) => !isExcludedPost(m.permalink ?? "", campaign.instagramAccount.excludedPostCodes)).map((m) => m.id);
   } catch (error) {
     stat.errors.push(`Media list: ${describeError(error)}`);
     return [];
   }
+}
+
+export type Owed = { comment: InstagramComment; mediaId: string; parentId?: string };
+
+/**
+ * The comments the engagement campaign still owes an answer, oldest first: from
+ * someone else, not answered by the account since (by hand or by us), and not
+ * settled by an earlier reading (lib/smart/read-again.ts). A reply inside a
+ * thread counts when the account is part of that thread. People the owner
+ * talks to by hand are left alone.
+ */
+export async function owedAnswers(campaign: SweptCampaign, sinceMs: number, token: string, readComments: CommentReader, stat: SweepStat): Promise<Owed[]> {
+  const { id: accountId, instagramId, username } = campaign.instagramAccount;
+  const isUs = (c: { from?: { id: string; username?: string } }) => c.from?.id === instagramId || c.from?.username === username;
+  const open: Owed[] = [];
+  for (const mediaId of await mediaToSweep(campaign, token, stat)) {
+    let comments: InstagramComment[];
+    try {
+      comments = await readComments(token, mediaId, sinceMs);
+    } catch (error) {
+      stat.errors.push(`Comments ${mediaId}: ${describeError(error)}`);
+      continue;
+    }
+    for (const comment of comments) {
+      // Newest first, so one pass tells whether we wrote after a reply and before it.
+      const replies = [...(comment.replies?.data ?? [])].sort((a, b) => Date.parse(b.timestamp ?? "") - Date.parse(a.timestamp ?? ""));
+      if (!isUs(comment)) {
+        stat.matched += 1;
+        if (replies.some(isUs)) stat.alreadyReplied += 1;
+        else open.push({ comment, mediaId });
+      }
+      for (const [i, reply] of replies.entries()) {
+        if (isUs(reply)) break;
+        const inOurThread = isUs(comment) || replies.slice(i + 1).some(isUs);
+        if (inOurThread && reply.timestamp) open.push({ comment: { ...reply, text: reply.text ?? "", timestamp: reply.timestamp }, mediaId, parentId: comment.id });
+      }
+    }
+  }
+  const now = Date.now();
+  const candidates = open.filter(({ comment }) => {
+    const at = Date.parse(comment.timestamp);
+    return comment.from?.id && !(at < sinceMs) && !(now - at < SETTLE_MS);
+  });
+  if (candidates.length === 0) return [];
+
+  const commentIds = candidates.map((c) => c.comment.id);
+  const [readings, delivered, byHand] = await Promise.all([
+    prisma.smartReply.findMany({ where: { instagramAccountId: accountId, commentId: { in: commentIds } } }),
+    prisma.dmLog.findMany({
+      where: { instagramAccountId: accountId, commentId: { in: commentIds }, OR: [{ status: "SENT" }, { publicReplySentAt: { not: null } }] },
+      select: { commentId: true },
+    }),
+    prisma.contact.findMany({
+      where: { instagramAccountId: accountId, igsid: { in: candidates.map((c) => c.comment.from!.id) }, automationPaused: true },
+      select: { igsid: true },
+    }),
+  ]);
+  const settled = new Set(delivered.map((d) => d.commentId));
+  for (const row of readings) if (!readAgain(row, campaign) && !sendAgain(row, REFUSED_WAIT_MS)) settled.add(row.commentId);
+  const paused = new Set(byHand.map((c) => c.igsid));
+  return candidates
+    .filter(({ comment }) => !settled.has(comment.id) && !paused.has(comment.from!.id))
+    .sort((a, b) => Date.parse(a.comment.timestamp) - Date.parse(b.comment.timestamp));
 }
 
 /**

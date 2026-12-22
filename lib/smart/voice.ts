@@ -18,9 +18,9 @@ export const VOICE_RULES = [
   "The account's own voice and its example replies below are the model for the register. Match their spirit, never their words.",
 ].join("\n");
 
-/** A comment written to be funny: emoji, "lol", "!!" and the like. */
+/** A comment written to be funny or to cheer: emoji, "lol", "!!", a stretched word ("yesssss"). */
 export function isPlayful(comment: string): boolean {
-  return /\p{Extended_Pictographic}|\b(lol|lmao|haha+|hehe|omg)\b|!!|😂|🤣/iu.test(comment);
+  return /\p{Extended_Pictographic}|\b(?:lol|lmao|haha+|hehe|omg)\b|!!|(\p{L})\1{2,}/iu.test(comment);
 }
 
 /**
@@ -47,6 +47,14 @@ const ROLE_WORDS =
   /\b(mom|mum|mama|mommy|mother|dad|daddy|papa|father|wife|husband|sister|brother|sis|bro|son|daughter|girl|girls|guy|guys|lady|ladies|sir|ma'?am|queen|king|mrs|mr|grandma|grandpa|auntie|uncle|babe|hun|hon|he|him|his|she|her|hers)\b/gi;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 const HAS_EMOJI = /\p{Extended_Pictographic}/u;
+/** The reply with its emoji taken out and the gaps closed; an emoji that ended a sentence becomes its full stop. */
+export const withoutEmoji = (s: string) =>
+  s
+    .replace(/([\p{L}\p{N}])\s*(?:[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]\s*)+(?=\p{Lu})/gu, "$1. ")
+    .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u200D\uFE0F]/gu, "")
+    .replace(/\s+([.,!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

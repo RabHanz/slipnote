@@ -21,7 +21,7 @@ export interface InstagramComment {
   from?: { id: string; username?: string };
   timestamp: string;
   /** Asked for by the recent-comments read, to tell whether the owner already replied. */
-  replies?: { data?: { id: string; from?: { id: string; username?: string } }[] };
+  replies?: { data?: { id: string; text?: string; timestamp?: string; from?: { id: string; username?: string } }[] };
 }
 
 export interface InstagramMediaInsights {
@@ -159,7 +159,7 @@ export async function getMediaComments(accessToken: string, mediaId: string): Pr
  */
 export async function getRecentMediaComments(accessToken: string, mediaId: string, sinceMs: number, max = 800) {
   const first = graphUrl(`${mediaId}/comments`, {
-    fields: "id,text,timestamp,from,replies{from}",
+    fields: "id,text,timestamp,from,replies.limit(50){id,text,timestamp,from}",
     order: "reverse_chronological",
     limit: "50",
     access_token: accessToken,

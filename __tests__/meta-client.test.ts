@@ -234,7 +234,7 @@ describe("paged reads", () => {
     expect(got.map((c) => c.id)).toEqual(["c1", "c2", "c3"]);
     expect(sent).toHaveLength(2);
     expect(sent[0].query).toEqual({
-      fields: "id,text,timestamp,from,replies{from}",
+      fields: "id,text,timestamp,from,replies.limit(50){id,text,timestamp,from}",
       order: "reverse_chronological",
       limit: "50",
       access_token: "tok",

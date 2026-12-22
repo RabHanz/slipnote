@@ -2,14 +2,13 @@ import type { Job } from "bullmq";
 import { prisma } from "@/lib/db/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { isAutomationPaused } from "@/lib/contacts";
-import type { SmartDecision } from "@/lib/smart/decide";
-import { bestSmart, earliestHit, keywordHitAt } from "@/lib/smart/one-answer";
+import { earliestHit, keywordHitAt } from "@/lib/smart/one-answer";
 import { recordEvent } from "@/lib/spine/record";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import type { ProcessCommentJob } from "../client";
 import { isEngagement, postFitsCampaign, versionToSend } from "./campaign";
 import { answerComment, type CommentReading } from "./comment-answer";
-import { MODEL_OUT, readSmart, scheduleSmartRetry, type SmartReading } from "./smart";
+import { MODEL_OUT, readSmart, scheduleSmartRetry } from "./smart";
 import { CAMPAIGN_INCLUDE, isExcludedPost, LOG, mediaKindOf, postInfo, type Campaign } from "./shared";
 
 /** A campaign that may answer the comment, in the version this send uses, and where its keyword first appears. */
@@ -17,8 +16,8 @@ type Candidate = { picked: Campaign; variant: number; hitAt: number | null };
 
 /**
  * A comment on one of the account's posts (or its Live): record it, then let
- * at most one keyword campaign answer it, and the account-wide engagement
- * campaign only when none did.
+ * one campaign answer it: the one whose keyword it carries, else the one a
+ * single smart reading picks.
  */
 export async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   const comment = job.data;
@@ -29,17 +28,7 @@ export async function processComment(job: Job<ProcessCommentJob>): Promise<void>
   if (await isOnExcludedPost(comment)) return;
 
   const answering = await chooseAnswering(job, await campaignsFor(comment));
-  if (!answering) return;
-
-  let handled = false;
-  for (const { picked, variant } of answering.order) {
-    // The engagement campaign stays quiet on a comment another campaign answered.
-    if (handled && isEngagement(picked)) continue;
-    const reading = await readComment(job, picked, answering.decided);
-    if (!reading) continue;
-    handled = true;
-    await answerComment(job, picked, variant, reading);
-  }
+  if (answering) await answerComment(job, answering.picked, answering.variant, answering.reading);
 }
 
 /** Every comment is recorded with its post, matched or not: it is the top of the funnel. */
@@ -110,15 +99,16 @@ async function campaignsFor(comment: ProcessCommentJob): Promise<Campaign[]> {
 }
 
 /**
- * Which campaigns get to read the comment, in order (lib/smart/one-answer.ts):
- * the keyword campaign whose keyword appears earliest; with no keyword hit,
- * the smart campaign whose reading ranks best; then the engagement campaign.
- * Null when the model was out for every smart campaign and a retry is queued.
+ * Which campaign answers the comment, and why (lib/smart/one-answer.ts): the
+ * keyword campaign whose keyword appears earliest; with no keyword hit, one
+ * smart reading covers the engagement campaign and every smart keyword
+ * campaign at once, so a comment costs one model call and gets one row. Null:
+ * nothing to do now, or the model was out and a retry is queued.
  */
 async function chooseAnswering(
   job: Job<ProcessCommentJob>,
   campaigns: Campaign[]
-): Promise<{ order: Candidate[]; decided: Map<string, SmartDecision> } | null> {
+): Promise<{ picked: Campaign; variant: number; reading: CommentReading } | null> {
   const { mediaId, commentText, commentId } = job.data;
   const fitting: Candidate[] = [];
   for (const campaign of campaigns) {
@@ -126,54 +116,41 @@ async function chooseAnswering(
     const { automation: picked, variant } = await versionToSend(campaign);
     fitting.push({ picked, variant, hitAt: isEngagement(picked) ? null : keywordHitAt(commentText, picked) });
   }
-  const keyword = fitting.filter((c) => !isEngagement(c.picked));
-  const engagement = fitting.filter((c) => isEngagement(c.picked));
-  const decided = new Map<string, SmartDecision>();
 
-  let chosen = earliestHit(keyword.map((c) => c.hitAt));
-  if (chosen === -1) {
-    const asked = keyword.filter((c) => c.picked.smartRepliesEnabled && !c.picked.matchAnyWord);
-    const readings: SmartReading[] = [];
-    for (const c of asked) readings.push(await readSmart(c.picked, job.data));
-    // The model was out for every one of them: ask again later. Out for some: the others decide.
-    if (readings.length > 0 && readings.every((r) => r === MODEL_OUT)) {
-      await scheduleSmartRetry(job);
-      return null;
-    }
-    const best = bestSmart(readings.map((r) => (r === MODEL_OUT ? null : r)));
-    if (best !== -1) {
-      decided.set(asked[best].picked.id, readings[best] as SmartDecision);
-      chosen = keyword.indexOf(asked[best]);
-      // The other smart campaigns' decisions stay in the inbox, marked, so none can be approved into a second answer.
-      const losers = asked.filter((_, i) => i !== best).map((c) => c.picked.id);
-      if (losers.length > 0) {
-        await prisma.smartReply.updateMany({
-          where: { commentId, automationId: { in: losers }, status: { in: ["SENT", "PENDING_APPROVAL"] } },
-          data: { status: "IGNORED", note: "another campaign answers this comment" },
-        });
+  const hit = earliestHit(fitting.map((c) => c.hitAt));
+  if (hit !== -1) {
+    const winner = fitting[hit];
+    for (const c of fitting) {
+      if (c !== winner && c.hitAt !== null) {
+        console.log(`${LOG} Comment ${commentId}: campaign ${c.picked.id} matched too; ${winner.picked.id} answers it`);
       }
     }
-  } else {
-    for (const [i, c] of keyword.entries()) {
-      if (i !== chosen && c.hitAt !== null) {
-        console.log(`${LOG} Comment ${commentId}: campaign ${c.picked.id} matched too; ${keyword[chosen].picked.id} answers it`);
-      }
-    }
+    const reading = await readComment(job, winner.picked);
+    return reading && { ...winner, reading };
   }
 
-  return { order: [...(chosen === -1 ? [] : [keyword[chosen]]), ...engagement], decided };
+  const asked = fitting.filter((c) => !isEngagement(c.picked) && c.picked.smartRepliesEnabled);
+  const reader = fitting.find((c) => isEngagement(c.picked)) ?? asked[0];
+  if (!reader) return null;
+  const smart = await readSmart(reader.picked, job.data, asked.filter((c) => c !== reader).map((c) => c.picked));
+  if (smart === MODEL_OUT) {
+    await scheduleSmartRetry(job);
+    return null;
+  }
+  if (!smart) return null;
+  const answers = asked.find((c) => c.picked.id === smart.offerId) ?? reader;
+  return { ...answers, reading: { matchedKeyword: smart.matchedKeyword, smart } };
 }
 
 /**
- * Whether the campaign acts on the comment, and why. "Any word" campaigns act
- * on every comment; smart ones on their decision (every comment on their
- * posts, not just exact hits); the rest need a keyword. Null: nothing to do
- * now, or the model was out and a retry is queued.
+ * Whether the campaign whose keyword was hit acts on the comment, and why.
+ * "Any word" campaigns act on every comment; smart ones on their decision; the
+ * rest need a keyword. Null: nothing to do now, or the model was out and a
+ * retry is queued.
  */
 async function readComment(
   job: Job<ProcessCommentJob>,
-  campaign: Campaign,
-  decided: Map<string, SmartDecision>
+  campaign: Campaign
 ): Promise<CommentReading | null> {
   const match = campaign.matchAnyWord
     ? { matched: true, matchedKeyword: null }
@@ -182,7 +159,7 @@ async function readComment(
   if (!campaign.smartRepliesEnabled || campaign.matchAnyWord) {
     return match.matched ? { matchedKeyword: match.matchedKeyword, smart: null } : null;
   }
-  const smart = decided.get(campaign.id) ?? (await readSmart(campaign, job.data));
+  const smart = await readSmart(campaign, job.data);
   if (smart === MODEL_OUT) {
     await scheduleSmartRetry(job);
     return null;

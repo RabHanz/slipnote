@@ -10,7 +10,7 @@
  *   chat      -> a short line, or nothing
  *   spam      -> nothing
  *
- * When the owner's input is genuinely needed (a sensitive topic, a deal, a
+ * When the owner's input is genuinely needed (a sensitive request, a deal, a
  * complaint, someone stuck after the guide, or a question the knowledge does
  * not answer), the decision carries an escalation for lib/person/escalate.ts.
  * The person is never told a person will check: per the account's

@@ -160,7 +160,7 @@ signed events and gets every step from a comment to a sale, each signed and retr
 | `lead.captured` | same | an email or phone typed in the DM | `kind`, `value`, `lead_id` |
 | `conversion.recorded` | same | the site reported a lead, signup or purchase back | `value_cents`, `currency` |
 | `message.received` / `message.sent` | same | a DM came in, or an answer went out | `text`; on `message.sent`, `by`, `actor_chain` and `evidence` (the passages, source versions, skills and tools the answer used) |
-| `escalation.opened` / `escalation.answered` | same | a DM needed the owner, and the owner answered | `escalation_id`, `reason`, `owner_question`, `draft`, `memory_id` |
+| `escalation.opened` / `escalation.answered` | same | a DM needed the owner (or a comment invited them), and the owner answered | `escalation_id`, `channel`, `reason`, `owner_question`, `draft`, `memory_id` |
 | `memory.written` / `memory.updated` | (memory row) | a row passed the write door; the owner forgot, withheld or released one | the row in SDTS V5 field names |
 | `person.merged` / `person.split` | same | two people folded into one, or a fold undone | the moved row ids |
 | `tool.called` / `tool.held` | same | a smart answer ran one of the account's tools, or held a tool that writes for the owner | `tool`, `status`, `risk_class`, `args`, output size and hash, `hold_id`; never the output, URL or credential |

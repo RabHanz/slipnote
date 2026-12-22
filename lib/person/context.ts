@@ -396,7 +396,10 @@ export function publicBrief(record: PersonRecord, message: string, commentId?: s
   const last = comments[comments.length - 1];
   // Only questions asked in public: one from the DMs would give the DM away.
   const asked = questionsIn(events.filter((e) => e.type === "reply.sent").map((e) => str((e.data as Record<string, unknown> | null)?.text)));
+  // An emoji or a single word says nothing about their language; the last thing they wrote in words does.
+  const worded = wordsOf(message).size < 2 ? comments.map((e) => str((e.data as Record<string, unknown>).comment_text)).filter((t) => t !== PERSONAL_COMMENT && wordsOf(t).size >= 2).at(-1) : undefined;
   const text = [
+    worded ? `This message is too short to show their language. They last wrote: "${clip(worded, 120)}". Answer in that language, unless the account's own words name one.` : "",
     `Today is ${day(now).slice(0, 10)}. Comments from them before this one: ${comments.length}${last ? `, the last on ${day(last.occurredAt).slice(0, 10)}` : ""}.`,
     privately ? "They also talk with the account in private messages. Those words are not shown to you; never hint at them in public." : "",
     a.recall && `What they told us in public before:\n${a.recall}`,

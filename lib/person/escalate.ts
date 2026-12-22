@@ -170,6 +170,7 @@ export async function openEscalation(input: {
     standalone: true,
     data: {
       escalation_id: row.id,
+      channel: input.channel ?? "dm",
       reason: input.reason,
       owner_question: input.ownerQuestion,
       draft: input.draft,
@@ -192,7 +193,7 @@ export async function openEscalation(input: {
       campaignName: "",
       contactId: input.igsid,
       username: input.username,
-      data: { escalation_id: row.id, message: input.message.slice(0, 2000), reason: input.reason, owner_question: input.ownerQuestion, draft: input.draft, url: notice.url },
+      data: { escalation_id: row.id, channel: input.channel ?? "dm", message: input.message.slice(0, 2000), reason: input.reason, owner_question: input.ownerQuestion, draft: input.draft, url: notice.url },
     },
     input.workspaceId
   );

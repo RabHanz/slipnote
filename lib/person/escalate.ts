@@ -24,6 +24,7 @@ const REASON_WORDS: Record<EscalationReason, string> = {
   sensitive: "a request only you can decide (money, their account, legal, a job, press or a partnership)",
   unknown_answer: "a question your knowledge does not answer",
   deal: "a possible sale, deal or paid work",
+  commitment: "an invitation, a meeting or a favour only you can say yes to",
   complaint: "a complaint",
   stuck: "stuck after the guide you sent",
 };
@@ -40,17 +41,20 @@ export function escalationNotice(e: {
   ownerQuestion: string | null;
   draft: string | null;
   sentMeanwhile: string | null;
+  channel?: "dm" | "comment";
   baseUrl: string;
 }): Notice {
   const who = e.username ? `@${e.username}` : "Someone";
   const url = `${e.baseUrl.replace(/\/$/, "")}/inbox?escalation=${e.id}`;
   const lines = [
-    `${who} wrote to @${e.accountUsername}: "${e.message}"`,
+    `${who} ${e.channel === "comment" ? "commented on" : "wrote to"} @${e.accountUsername}: "${e.message}"`,
     `Why you: ${REASON_WORDS[e.reason]}.`,
     e.ownerQuestion ? `What is needed from you: ${e.ownerQuestion}` : null,
     e.sentMeanwhile ? `Already sent to them: "${e.sentMeanwhile}"` : "Nothing has been sent to them yet.",
     e.draft ? `Drafted reply, yours to edit: "${e.draft}"` : null,
-    `Answer it here (Instagram lets a reply go for 24 hours after their message): ${url}`,
+    e.channel === "comment"
+      ? `It was a public comment, so answer under the post. A DM only goes if they wrote to you in the last 24 hours: ${url}`
+      : `Answer it here (Instagram lets a reply go for 24 hours after their message): ${url}`,
   ].filter((l): l is string => Boolean(l));
   return {
     subject: `${who} needs you on @${e.accountUsername}`,
@@ -102,6 +106,8 @@ export async function openEscalation(input: {
   sentMeanwhile: string | null;
   context: { events: string[]; memory: string[] };
   receivedAt: Date;
+  /** Where they said it: a DM unless told otherwise. */
+  channel?: "dm" | "comment";
 }): Promise<{ id: string; notified: Record<string, unknown> }> {
   const event = input.eventKey
     ? await prisma.journeyEvent.findUnique({ where: { workspaceId_key: { workspaceId: input.workspaceId, key: input.eventKey } }, select: { id: true } })
@@ -116,11 +122,14 @@ export async function openEscalation(input: {
       where: { id: open.id },
       data: {
         message: `${open.message}\n${input.message}`.slice(-2000),
+        // A comment never replaces the question and the draft a DM is waiting on.
+        ...(input.channel === "comment" ? {} : {
         reason: input.reason,
         ownerQuestion: input.ownerQuestion,
         draft: input.draft,
         sentMeanwhile: input.sentMeanwhile,
         expiresAt: new Date(input.receivedAt.getTime() + MESSAGING_WINDOW_MS),
+        }),
       },
     });
     return { id: open.id, notified: open.notified as Record<string, unknown> };
@@ -131,6 +140,7 @@ export async function openEscalation(input: {
       workspaceId: input.workspaceId,
       instagramAccountId: input.account.id,
       personId: input.personId,
+      channel: input.channel ?? "dm",
       igsid: input.igsid,
       username: input.username,
       eventId: event?.id ?? null,
@@ -160,6 +170,7 @@ export async function openEscalation(input: {
     standalone: true,
     data: {
       escalation_id: row.id,
+      channel: input.channel ?? "dm",
       reason: input.reason,
       owner_question: input.ownerQuestion,
       draft: input.draft,
@@ -182,7 +193,7 @@ export async function openEscalation(input: {
       campaignName: "",
       contactId: input.igsid,
       username: input.username,
-      data: { escalation_id: row.id, message: input.message.slice(0, 2000), reason: input.reason, owner_question: input.ownerQuestion, draft: input.draft, url: notice.url },
+      data: { escalation_id: row.id, channel: input.channel ?? "dm", message: input.message.slice(0, 2000), reason: input.reason, owner_question: input.ownerQuestion, draft: input.draft, url: notice.url },
     },
     input.workspaceId
   );

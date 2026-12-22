@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { workspaceHas } from "@/lib/entitlements";
 import { getCommentThread } from "@/lib/meta/client";
 import { loadRecord, publicBrief, type PublicBrief } from "@/lib/person/context";
+import { openEscalation } from "@/lib/person/escalate";
 import { remember } from "@/lib/person/remember";
 import type { PostContext } from "@/lib/posts/brief";
 import { postContextFor } from "@/lib/posts/brief-store";
@@ -278,6 +279,24 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, 
       decision.learned.facts,
       settledRows(decision.learned.settled, person.brief?.recalled ?? [])
     );
+  }
+  if (decision.ownerAsk) {
+    await openEscalation({
+      workspaceId: campaign.workspaceId,
+      account: { id: account.id, username: account.username, name: account.name, outgoingWebhookUrl: account.outgoingWebhookUrl },
+      igsid: comment.commenterId,
+      username: comment.commenterName ?? null,
+      personId: person.personId,
+      eventKey: `comment:${comment.commentId}`,
+      message: comment.commentText,
+      reason: "commitment",
+      ownerQuestion: decision.ownerAsk,
+      draft: null,
+      sentMeanwhile: status === "SENT" ? decision.publicReply : null,
+      context: person.brief?.evidence ?? { events: [], memory: [] },
+      receivedAt: comment.firstSeenAt ? new Date(comment.firstSeenAt) : new Date(),
+      channel: "comment",
+    }).catch((error: unknown) => console.log(`${LOG} Escalation not opened:`, formatError(error)));
   }
   if (status === "PENDING_APPROVAL") {
     const who = comment.commenterName ? `@${comment.commenterName}` : "someone";

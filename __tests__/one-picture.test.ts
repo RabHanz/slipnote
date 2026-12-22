@@ -66,6 +66,12 @@ describe("what a public reply may know (publicBrief)", () => {
     expect(publicBrief(r, "he is out of hospital!").text).toMatch(/Their son was ill/);
   });
 
+  it("says which language a bare heart is answered in: the one they wrote in before", () => {
+    const r = record([ev("comment.received", 1, { comment_id: "c1", comment_text: "lo voy a imprimir para la cocina" })]);
+    expect(publicBrief(r, "❤️").text).toContain('They last wrote: "lo voy a imprimir para la cocina"');
+    expect(publicBrief(r, "me encanta este también").text).not.toContain("They last wrote");
+  });
+
   it("leaves the comment being answered out of the history, and says nothing about a stranger", () => {
     expect(publicBrief(record([ev("comment.received", 1, { comment_id: "now", comment_text: "hi" })]), "hi", "now").text).toBe("");
   });

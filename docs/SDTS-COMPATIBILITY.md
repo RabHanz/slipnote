@@ -102,7 +102,7 @@ Body and signature as in `docs/provenance.md` ("The signed event feed"). New in 
 | `message.sent` (extended) | the model answered | `built_on`: `why`, `events`, `memory`, as on `SmartReply.evidence` | 5.4 item 20 |
 | `message.received` (extended) | a photo, a shared post or reel | `kind: attachment`, `attachment` (Instagram's own type), the post's caption when there is one | 4.x |
 | `message.received` (changed) | the person took a message back | `unsent: true`; the words go, and the memory built on them is closed and emptied | 31.17; 6.3 erasure |
-| `escalation.opened` | a DM needs the owner | `escalation_id`, `reason`, `owner_question`, `draft`, `sent_meanwhile`, `actor_chain` | 31.12; 5.4 item 20 |
+| `escalation.opened` | a DM needs the owner, or a comment invites them | `escalation_id`, `channel` (`dm` / `comment`), `reason` (`sensitive`, `unknown_answer`, `deal`, `commitment`, `complaint`, `stuck`), `owner_question`, `draft`, `sent_meanwhile`, `actor_chain` | 31.12; 5.4 item 20 |
 | `escalation.answered` | the owner answered from the draft | `escalation_id`, `remember` (`account` / `person` / `none`), `memory_id`, `actor_chain` | 31.12; 31.7 |
 | `memory.written` | a row passed the door | the whole row in V5 field names, `contract: sdts.v5.memory_row` | 5.4 item 21 |
 | `memory.updated` | the owner forgot, withheld or released a row | `memory_id`, `action`, `actor_chain`. Never the forgotten words | 31.17 |

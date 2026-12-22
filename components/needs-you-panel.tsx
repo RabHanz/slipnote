@@ -15,7 +15,7 @@ type Escalation = {
   personId: string | null;
   username: string | null;
   message: string;
-  reason: "sensitive" | "unknown_answer" | "deal" | "complaint" | "stuck";
+  reason: "sensitive" | "unknown_answer" | "deal" | "complaint" | "stuck" | "commitment";
   ownerQuestion: string | null;
   draft: string | null;
   sentMeanwhile: string | null;
@@ -28,6 +28,7 @@ const REASON_LABEL: Record<Escalation["reason"], string> = {
   sensitive: "Sensitive",
   unknown_answer: "Not in your knowledge",
   deal: "Possible deal",
+  commitment: "Invitation or favour",
   complaint: "Complaint",
   stuck: "Stuck after the guide",
 };

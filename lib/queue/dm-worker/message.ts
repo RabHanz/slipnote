@@ -16,7 +16,7 @@ import { checkFollow } from "./follow-gate";
 import { handleLeadAnswer } from "./lead";
 import { followPrompt } from "./messages";
 import { deliverOrAskForLead, quickReplyOptions } from "./reveal";
-import { CAMPAIGN_INCLUDE, formatError, knownName, logKey, readToken, type Campaign } from "./shared";
+import { CAMPAIGN_INCLUDE, formatError, knownName, LOG, logKey, readToken, type Campaign } from "./shared";
 
 /*
  * A message to the account: a DM, a reply to or a mention in a story, an
@@ -80,10 +80,30 @@ export async function processMessage(job: Job<ProcessMessageJob>): Promise<void>
   }
 
   if (!matchedAny && (kind === "dm" || kind === "story_reply") && !job.data.quickReplyPayload) {
-    if (await sendSmartDmAnswer(instagramAccountId, senderId, messageText, messageId)) return;
+    if (await sendSmartDmAnswer(instagramAccountId, senderId, messageText, messageId, (id) => handOver(job, kind, id))) return;
     if (kind !== "dm") return;
     if (firstContact) await sendWelcome(instagramAccountId, senderId);
     else await sendDefaultReply(instagramAccountId, senderId);
+  }
+}
+
+/**
+ * What they asked for in the chat, sent there: the campaign's own DM, with its
+ * follow gate, limits and log. Never throws: the answer already went, and a
+ * retried job would say it twice.
+ */
+async function handOver(job: Job<ProcessMessageJob>, kind: MessageKind, campaignId: string): Promise<void> {
+  try {
+    const campaign = await prisma.automation.findFirst({
+      where: { id: campaignId, isActive: true, instagramAccount: { instagramId: job.data.instagramAccountId } },
+      include: CAMPAIGN_INCLUDE,
+    });
+    if (!campaign) return;
+    const { automation: version, variant } = await versionToSend(campaign);
+    const prepared = await prepareForContact(version, job.data.senderId);
+    if (prepared) await answerWithCampaign(job, kind, prepared, variant, null);
+  } catch (error) {
+    console.log(`${LOG} Resource not handed over in the chat:`, formatError(error));
   }
 }
 

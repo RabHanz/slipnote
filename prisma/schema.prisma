@@ -1185,14 +1185,14 @@ model Escalation {
   workspaceId        String
   instagramAccountId String
   personId           String?
-  /// dm (the only channel today)
+  /// dm | comment
   channel            String    @default("dm")
   igsid              String
   username           String?
   /// The message.received event this is about.
   eventId            String?
   message            String
-  /// sensitive | unknown_answer | deal | complaint | stuck
+  /// sensitive | unknown_answer | deal | commitment | complaint | stuck
   reason             String
   /// What the owner needs to answer, in one line.
   ownerQuestion      String?

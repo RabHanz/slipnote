@@ -13,6 +13,7 @@ import { sweepFollowThanks } from "@/lib/follow/thanks";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { createDMWorker } from "@/lib/queue/dm-worker";
 import { LOG } from "@/lib/queue/dm-worker/shared";
+import { sendOwnerDigests } from "@/lib/smart/owner-digest";
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 /** The first sweep waits a little after boot so the worker is up first. */
@@ -33,6 +34,7 @@ async function guarded(label: string, task: () => Promise<unknown>): Promise<voi
 /** The periodic jobs beside the queue worker. Each runs in its own guard. */
 export async function sweep(): Promise<void> {
   await guarded("Comment reconciliation failed", reconcileComments);
+  await guarded("Owner digest failed", () => sendOwnerDigests());
   await guarded("Follow thanks sweep failed", async () => {
     const follows = await sweepFollowThanks();
     if (follows.thanked || follows.errors) console.log(`${LOG} Follow thanks:`, follows);

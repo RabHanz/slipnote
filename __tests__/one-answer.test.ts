@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bestSmart, earliestHit, keywordHitAt } from "@/lib/smart/one-answer";
+import { earliestHit, keywordHitAt } from "@/lib/smart/one-answer";
 
 const campaign = (keyword: string, smart = true) => ({
   keywords: [keyword],
@@ -23,13 +23,6 @@ describe("one campaign answers a comment", () => {
     expect(earliestHit([null, null])).toBe(-1);
   });
 
-  it("with no keyword, the model's classification picks one; ties go to campaign order", () => {
-    const q = { category: "question" as const, ignore: false };
-    const ask = { category: "keyword_in_sentence" as const, ignore: false };
-    expect(bestSmart([q, null, ask, ask])).toBe(2);
-    expect(bestSmart([q, q])).toBe(0);
-    expect(bestSmart([{ category: "spam", ignore: true }, null])).toBe(-1);
-  });
 
   it("an any-word campaign matches last; a plain match the typo rule can't place comes just before it", () => {
     const anyWord = { ...campaign("START"), matchAnyWord: true };
@@ -45,13 +38,4 @@ describe("one campaign answers a comment", () => {
     expect(earliestHit([0])).toBe(0);
   });
 
-  it("ranks asking over a question over chat, and spam or abuse that isn't ignored last", () => {
-    const d = (category: "keyword_only" | "gaming" | "question" | "chat" | "spam" | "abusive", ignore = false) => ({ category, ignore });
-    expect(bestSmart([d("spam"), d("chat"), d("question")])).toBe(2);
-    expect(bestSmart([d("abusive"), d("spam")])).toBe(0);
-    expect(bestSmart([d("chat"), d("gaming")])).toBe(1);
-    expect(bestSmart([d("keyword_only"), d("gaming")])).toBe(0);
-    expect(bestSmart([d("keyword_only", true), d("chat")])).toBe(1);
-    expect(bestSmart([])).toBe(-1);
-  });
 });

@@ -11,6 +11,7 @@ import {
 import { releaseWorkspaceDMReservation, reserveWorkspaceDMSend } from "@/lib/billing/usage";
 import { setAwaitingLead } from "@/lib/contacts";
 import { prepareForContact } from "@/lib/flow-steps";
+import { notifyWorkspace } from "@/lib/notify";
 import type { SmartDecision } from "@/lib/smart/decide";
 import { renderMessageWithTracking } from "@/lib/tracking/message";
 import { reserveDMSlot } from "@/lib/utils/rate-limiter";
@@ -208,8 +209,21 @@ async function postPublicReply(
     await sendCommentReply(accessToken, commentId, text);
     await setLog({ publicReplySentAt: new Date(), publicReplyError: null, publicReplyText: text });
   } catch (error) {
-    console.error(`${LOG} Public comment reply failed:`, formatError(error));
-    await setLog({ publicReplyError: formatError(error) }).catch(() => {});
+    const reason = formatError(error);
+    console.error(`${LOG} Public comment reply failed:`, reason);
+    await setLog({ publicReplyError: reason }).catch(() => {});
+    if (smart) {
+      // The inbox says it failed, and the comment sweep posts the same words again later (lib/smart/read-again.ts).
+      await prisma.smartReply
+        .updateMany({ where: { automationId: campaign.id, commentId, status: { in: ["SENT", "APPROVED"] } }, data: { status: "FAILED", note: `not posted: ${reason}`.slice(0, 500) } })
+        .catch(() => {});
+    }
+    await notifyWorkspace(
+      campaign.workspaceId,
+      "failures",
+      { title: "A public reply did not post", body: `${commenterName ? `@${commenterName}` : "Someone"} commented and Instagram refused our reply: ${reason}`, url: "/inbox?view=smart" },
+      "failures"
+    );
   }
 }
 

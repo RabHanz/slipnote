@@ -63,13 +63,18 @@ export function escalationNotice(e: {
   };
 }
 
-/** Email the workspace's owners and admins who keep "needs you" notices on. Returns how many it went to. */
-export async function emailOwners(workspaceId: string, notice: Notice, fromName: string): Promise<{ sent: number; route?: string; error?: string }> {
+/** Email the workspace's owners and admins who keep this kind of notice on (on unless they switched it off). Returns how many it went to. */
+export async function emailOwners(
+  workspaceId: string,
+  notice: Pick<Notice, "subject" | "html" | "text">,
+  fromName: string,
+  kind: "holds" | "failures" = "holds"
+): Promise<{ sent: number; route?: string; error?: string }> {
   const managers = await prisma.workspaceMember.findMany({
     where: { workspaceId, role: { in: ["OWNER", "ADMIN"] } },
-    select: { user: { select: { email: true, notificationPreference: { select: { holds: true } } } } },
+    select: { user: { select: { email: true, notificationPreference: { select: { holds: true, failures: true } } } } },
   });
-  const to = managers.filter((m) => m.user.email && (m.user.notificationPreference?.holds ?? true)).map((m) => m.user.email as string);
+  const to = managers.filter((m) => m.user.email && (m.user.notificationPreference?.[kind] ?? true)).map((m) => m.user.email as string);
   let sent = 0;
   let route: string | undefined;
   try {

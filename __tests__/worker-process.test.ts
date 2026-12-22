@@ -16,6 +16,7 @@ const { close, recordWorkerHeartbeat, reconcileComments, sweepFollowThanks } = v
 vi.mock("@/lib/queue/dm-worker", () => ({ createDMWorker: () => ({ close }) }));
 vi.mock("@/lib/ops/worker-health", () => ({ recordWorkerHeartbeat }));
 vi.mock("@/lib/polling/comment-reconciler", () => ({ reconcileComments }));
+vi.mock("@/lib/smart/owner-digest", () => ({ sendOwnerDigests: vi.fn(async () => {}) }));
 vi.mock("@/lib/follow/thanks", () => ({ sweepFollowThanks }));
 vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 

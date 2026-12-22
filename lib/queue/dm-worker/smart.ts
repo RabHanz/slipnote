@@ -1,17 +1,21 @@
 import type { Job } from "bullmq";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { workspaceHas } from "@/lib/entitlements";
 import { getCommentThread } from "@/lib/meta/client";
 import { briefFor, loadRecord } from "@/lib/person/context";
 import type { PostContext } from "@/lib/posts/brief";
 import { postContextFor } from "@/lib/posts/brief-store";
-import { decideSmartReply, type SmartDecision } from "@/lib/smart/decide";
+import { notifyWorkspace } from "@/lib/notify";
+import { BUDGET_REACHED, decideSmartReply, type SmartDecision } from "@/lib/smart/decide";
+import { readAgain, sendAgain } from "@/lib/smart/read-again";
+import { noteWaiting } from "@/lib/smart/owner-digest";
 import { pickFallback, writePublicReply } from "@/lib/smart/public-reply";
 import type { ThreadLine } from "@/lib/smart/post-rules";
 import { redisSmartStore } from "@/lib/smart/store";
 import { recordUse } from "@/lib/smart/usage";
 import { getDMQueue, type ProcessCommentJob } from "../client";
-import { formatError, LOG, postInfo, readToken, type Campaign } from "./shared";
+import { formatError, LOG, logKey, postInfo, readToken, type Campaign } from "./shared";
 
 /*
  * Smart replies on comments: the model reads the comment and decides whether
@@ -25,11 +29,15 @@ export type SmartReading = SmartDecision | null | typeof MODEL_OUT;
 const SMART_RETRY_MS = 15 * 60_000;
 const SMART_RETRY_MAX_AGE_MS = 6 * 3600_000;
 
-/** Try the comment again in 15 minutes, while it is under about 6 hours old. */
+/** Try the comment again in 15 minutes, while it is under about 6 hours old. After that the owner is told and the comment sweep takes over. */
 export async function scheduleSmartRetry(job: Job<ProcessCommentJob>): Promise<void> {
   const firstSeenAt = job.data.firstSeenAt ?? new Date(job.timestamp || Date.now()).toISOString();
   if (Date.now() + SMART_RETRY_MS - new Date(firstSeenAt).getTime() > SMART_RETRY_MAX_AGE_MS) {
     console.log(`${LOG} Smart reply dropped for ${job.data.commentId}: no model for 6 hours`);
+    // A comment the sweep found may simply be old; it comes round again with the next sweep.
+    if (job.data.source === "POLLING") return;
+    const account = await prisma.instagramAccount.findUnique({ where: { instagramId: job.data.instagramAccountId }, select: { workspaceId: true } });
+    if (account) await noteWaiting(account.workspaceId, "the AI that writes your replies has not answered for six hours. They are read again as soon as it is back.");
     return;
   }
   const attempt = (job.data.smartRetry ?? 0) + 1;
@@ -127,29 +135,58 @@ export async function choosePublicReply(
   return pickFallback(pool, used);
 }
 
+type StoredReading = Prisma.SmartReplyGetPayload<object>;
+
 /**
- * Smart replies for one campaign and one comment. Returns the decision to act
- * on now; null when there is nothing to send now (ignored, waiting for
- * approval, or already handled); MODEL_OUT when the model could not be asked.
- * Every decision is stored for the inbox, so a comment is decided once.
+ * What earlier passes left for this comment. A keyword campaign looks at its
+ * own row; the reading that covers every campaign looks at all of them, since
+ * the comment is read once. `open`: there is something to decide.
  */
-export async function readSmart(campaign: Campaign, comment: ProcessCommentJob): Promise<SmartReading> {
-  const key = { automationId_commentId: { automationId: campaign.id, commentId: comment.commentId } };
-  const existing = await prisma.smartReply.findUnique({ where: key });
-  if (existing) {
-    // Approved in the inbox: act on exactly what was approved.
-    if (existing.status !== "APPROVED") return null;
+async function earlierReading(campaign: Campaign, comment: ProcessCommentJob, whole: boolean): Promise<{ act: StoredReading | null; open: boolean }> {
+  const rows = await prisma.smartReply.findMany({
+    where: { commentId: comment.commentId, ...(whole ? { instagramAccountId: campaign.instagramAccountId } : { automationId: campaign.id }) },
+  });
+  // Approved in the inbox: act on exactly those words. Decided but never delivered (Instagram refused, the worker stopped): send them now.
+  const act = rows.find((r) => r.status === "APPROVED") ?? (await undelivered(rows)) ?? null;
+  return { act, open: !act && rows.every((r) => readAgain(r, campaign)) };
+}
+
+/** Longer than one job takes, shorter than the queue's first retry (5 minutes). */
+const SENDING_MS = 4 * 60_000;
+
+async function undelivered(rows: StoredReading[]): Promise<StoredReading | null> {
+  const row = rows.find((r) => sendAgain(r, SENDING_MS));
+  if (!row) return null;
+  const log = await prisma.dmLog.findUnique({ where: logKey(row.automationId, row.commentId) });
+  const dmDone = log && log.status !== "FAILED" && log.status !== "PENDING";
+  return dmDone && (log.publicReplySentAt || !row.publicReply) ? null : row;
+}
+
+/**
+ * Smart replies for one comment. Returns the decision to act on now; null when
+ * there is nothing to send now (ignored, waiting for approval, or already
+ * handled); MODEL_OUT when the model could not be asked. `offers` are the other
+ * smart campaigns on this post: the one reading covers them all, and the row is
+ * kept under the campaign that answers. Every decision is stored for the inbox,
+ * so a comment is decided once.
+ */
+export async function readSmart(campaign: Campaign, comment: ProcessCommentJob, offers: Campaign[] = []): Promise<SmartReading> {
+  const { act, open } = await earlierReading(campaign, comment, offers.length > 0 || campaign.keywords.length === 0);
+  if (act) {
+    if (act.status === "FAILED") await prisma.smartReply.update({ where: { id: act.id }, data: { status: "SENT", note: null } });
     return {
-      category: existing.category as SmartDecision["category"],
+      category: act.category as SmartDecision["category"],
       ignore: false,
-      sendResource: existing.sendResource,
-      publicReply: existing.publicReply,
-      dmOpener: existing.dmOpener,
-      source: existing.source as SmartDecision["source"],
-      provider: (existing.provider as SmartDecision["provider"]) ?? null,
+      sendResource: act.sendResource,
+      publicReply: act.publicReply,
+      dmOpener: act.dmOpener,
+      source: act.source as SmartDecision["source"],
+      provider: (act.provider as SmartDecision["provider"]) ?? null,
       matchedKeyword: null,
+      offerId: act.automationId,
     };
   }
+  if (!open) return null;
 
   const recent = await prisma.smartReply.findMany({
     where: { instagramAccountId: campaign.instagramAccountId, publicReply: { not: null } },
@@ -168,6 +205,7 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob):
       thread,
       commenterName: comment.commenterName,
       keywords: campaign.keywords,
+      offers: offers.map((c) => ({ id: c.id, keywords: c.keywords, description: c.smartResourceDescription })),
       igUserId: account.instagramId,
       brandVoice: account.brandVoice,
       accountName: person.accountName,
@@ -187,27 +225,40 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob):
     return MODEL_OUT;
   }
 
-  const status = await smartStatus(campaign, decision);
-  await prisma.smartReply.create({
-    data: {
+  const answers = offers.find((c) => c.id === decision.offerId) ?? campaign;
+  const status = await smartStatus(answers, decision);
+  const reading = {
+    category: decision.category,
+    source: decision.source,
+    provider: decision.provider,
+    publicReply: decision.publicReply,
+    dmOpener: decision.dmOpener,
+    sendResource: decision.sendResource,
+    status,
+    note: decision.note ?? null,
+  };
+  await prisma.smartReply.upsert({
+    where: { automationId_commentId: { automationId: answers.id, commentId: comment.commentId } },
+    create: {
       workspaceId: campaign.workspaceId,
       instagramAccountId: campaign.instagramAccountId,
-      automationId: campaign.id,
+      automationId: answers.id,
       commentId: comment.commentId,
       mediaId: comment.mediaId,
       commenterId: comment.commenterId,
       commenterName: comment.commenterName ?? null,
       commentText: comment.commentText,
-      category: decision.category,
-      source: decision.source,
-      provider: decision.provider,
-      publicReply: decision.publicReply,
-      dmOpener: decision.dmOpener,
-      sendResource: decision.sendResource,
-      status,
-      note: decision.note ?? null,
+      ...reading,
     },
+    update: reading,
   });
+  if (status === "PENDING_APPROVAL") {
+    const who = comment.commenterName ? `@${comment.commenterName}` : "someone";
+    await notifyWorkspace(campaign.workspaceId, "holds", { title: `A reply to ${who} is waiting for your OK`, body: comment.commentText.slice(0, 200), url: "/inbox?view=smart" }, "held-replies");
+  }
+  if (decision.note === BUDGET_REACHED) {
+    await noteWaiting(campaign.workspaceId, `this account may write ${account.smartDailyLimit} smart replies a day and today's are used up. The rest are read tomorrow, or sooner if you raise the limit in Settings.`);
+  }
   return status === "SENT" ? decision : null;
 }
 

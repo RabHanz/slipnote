@@ -19,6 +19,8 @@ const { db, queueAdd, getUserMedia, getRecentMediaComments, decryptToken, MetaAp
     db: {
       automation: { findMany: vi.fn(), update: vi.fn() },
       dmLog: { findMany: vi.fn() },
+      smartReply: { findMany: vi.fn() },
+      contact: { findMany: vi.fn() },
       operationalEvent: { create: vi.fn() },
       $queryRaw: vi.fn(),
     },
@@ -38,7 +40,7 @@ vi.mock("@/lib/meta/client", () => ({ getUserMedia, getRecentMediaComments, Meta
 import { reconcileComments } from "../lib/polling/comment-reconciler";
 
 const ME = "ig_me";
-const account = { id: "acc_1", instagramId: ME, username: "me", accessToken: "enc" };
+const account = { id: "acc_1", instagramId: ME, username: "me", accessToken: "enc", excludedPostCodes: [] as string[] };
 
 function campaign(extra: object = {}) {
   return {
@@ -51,6 +53,9 @@ function campaign(extra: object = {}) {
     wholeWordMatch: true,
     publicReplyEnabled: false,
     rewindPending: false,
+    sweepFrom: new Date("2026-11-01T00:00:00Z"),
+    smartRepliesEnabled: false,
+    smartApprovalFirstN: 0,
     workspaceId: "ws_1",
     instagramAccount: account,
     ...extra,
@@ -73,12 +78,14 @@ const events = () => db.operationalEvent.create.mock.calls.map((c) => c[0].data)
 
 beforeEach(() => {
   seq = 0;
-  for (const f of [db.automation.findMany, db.automation.update, db.dmLog.findMany, db.operationalEvent.create, db.$queryRaw, queueAdd, getUserMedia, getRecentMediaComments, decryptToken]) {
+  for (const f of [db.automation.findMany, db.automation.update, db.dmLog.findMany, db.smartReply.findMany, db.contact.findMany, db.operationalEvent.create, db.$queryRaw, queueAdd, getUserMedia, getRecentMediaComments, decryptToken]) {
     f.mockReset();
   }
   decryptToken.mockReturnValue("token");
   db.$queryRaw.mockResolvedValue([]);
   db.dmLog.findMany.mockResolvedValue([]);
+  db.smartReply.findMany.mockResolvedValue([]);
+  db.contact.findMany.mockResolvedValue([]);
   db.operationalEvent.create.mockResolvedValue({});
   getRecentMediaComments.mockResolvedValue([]);
 });
@@ -99,8 +106,11 @@ describe("reconcileComments", () => {
         wholeWordMatch: true,
         publicReplyEnabled: true,
         rewindPending: true,
+        sweepFrom: true,
+        smartRepliesEnabled: true,
+        smartApprovalFirstN: true,
         workspaceId: true,
-        instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true } },
+        instagramAccount: { select: { id: true, instagramId: true, username: true, accessToken: true, excludedPostCodes: true } },
       },
     });
   });
@@ -339,5 +349,107 @@ describe("reconcileComments", () => {
     db.operationalEvent.create.mockRejectedValue(new Error("write failed"));
     await expect(reconcileComments()).resolves.toBeUndefined();
     expect(db.operationalEvent.create).toHaveBeenCalledTimes(2);
+  });
+});
+
+/*
+ * The "every comment" campaign has no keywords, so the sweep used to find
+ * nothing for it: a comment whose webhook never came, or whose reading ended
+ * in silence, was lost for good.
+ */
+describe("the every-comment campaign", () => {
+  const NOW = Date.parse("2026-12-10T12:00:00Z");
+  const engagement = (extra: object = {}) => campaign({ id: "engage", keywords: [], postId: null, matchAnyPost: true, smartRepliesEnabled: true, ...extra });
+  const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+  const queued = () => queueAdd.mock.calls.map((c) => c[1].commentId);
+  const row = (commentId: string, extra: object = {}) => ({ commentId, automationId: "engage", status: "IGNORED", category: "chat", source: "model", note: null, updatedAt: new Date(NOW - 2 * 3600_000), ...extra });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    getUserMedia.mockResolvedValue([{ id: "m1", permalink: "https://www.instagram.com/p/AAA/" }]);
+    db.automation.findMany.mockResolvedValue([engagement()]);
+    return () => vi.useRealTimers();
+  });
+
+  it("finds the comments nobody answered, oldest first, three per sweep at uneven gaps", async () => {
+    getRecentMediaComments.mockResolvedValue([20, 30, 40, 50, 60].map((m) => comment(`c at ${m}`, { timestamp: at(m) })));
+    await reconcileComments();
+    expect(queued()).toEqual(["c5", "c4", "c3"]);
+    const delays = queueAdd.mock.calls.map((c) => c[2].delay as number);
+    expect(delays[0]).toBeGreaterThanOrEqual(20_000);
+    expect(delays[1] - delays[0]).toBeGreaterThanOrEqual(20_000);
+    expect(delays[2]).toBeLessThanOrEqual(5 * 60_000);
+  });
+
+  it("leaves alone our own comments, ones we answered by hand, fresh ones, and people the owner talks to", async () => {
+    getRecentMediaComments.mockResolvedValue([
+      comment("ours", { from: { id: ME, username: "me" }, timestamp: at(60) }),
+      comment("answered", { timestamp: at(60), replies: { data: [{ id: "r1", from: { id: "other-id", username: "me" }, timestamp: at(50) }] } }),
+      comment("just now", { timestamp: at(3) }),
+      comment("by hand", { timestamp: at(60) }),
+      comment("owed", { timestamp: at(60) }),
+    ]);
+    db.contact.findMany.mockResolvedValue([{ igsid: "user4" }]);
+    await reconcileComments();
+    expect(queued()).toEqual(["c5"]);
+  });
+
+  it("reads again what ended in silence, never spam, abuse, a rejected reply or one already out", async () => {
+    getRecentMediaComments.mockResolvedValue(Array.from({ length: 9 }, () => comment("hello", { timestamp: at(120) })));
+    db.smartReply.findMany.mockResolvedValue([
+      row("c1", { category: "spam" }), row("c2", { category: "abusive" }), row("c3", { status: "REJECTED" }),
+      row("c4", { note: "they are talking to someone else in the thread" }), row("c5", { status: "FAILED", updatedAt: new Date(NOW - 5 * 60_000) }),
+      row("c6"), row("c7", { status: "FAILED" }), row("c8", { status: "PENDING_APPROVAL" }), row("c9", { status: "SENT" }),
+    ]);
+    db.dmLog.findMany.mockResolvedValue([{ commentId: "c9" }]);
+    await reconcileComments();
+    expect(queued()).toEqual(["c6", "c7", "c8"]);
+  });
+
+  it("a reply still waiting for a yes the campaign asks for is not touched", async () => {
+    db.automation.findMany.mockResolvedValue([engagement({ smartApprovalFirstN: 10 })]);
+    getRecentMediaComments.mockResolvedValue([comment("hello", { timestamp: at(120) })]);
+    db.smartReply.findMany.mockResolvedValue([row("c1", { status: "PENDING_APPROVAL" })]);
+    await reconcileComments();
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it("answers someone who wrote back in our thread, and not two strangers talking", async () => {
+    const us = { id: "u1", from: { id: ME, username: "me" }, text: "thanks", timestamp: at(100) };
+    const back = { id: "b1", from: { id: "p1", username: "p1" }, text: "any time", timestamp: at(60) };
+    getRecentMediaComments.mockResolvedValue([
+      comment("love it", { timestamp: at(120), replies: { data: [us, back] } }),
+      comment("hi", { timestamp: at(120), replies: { data: [{ ...us, id: "u2" }, { ...back, id: "b2" }, { ...us, id: "u3", timestamp: at(30) }] } }),
+    ]);
+    await reconcileComments();
+    expect(queueAdd.mock.calls.map((c) => [c[1].commentId, c[1].parentId])).toEqual([["b1", "c1"]]);
+  });
+
+  it("the backlog waits for the catch-up switch; with it on, three days, until a sweep finds nothing", async () => {
+    const from = new Date(NOW - 3600_000);
+    db.automation.findMany.mockResolvedValue([engagement({ sweepFrom: from })]);
+    await reconcileComments();
+    expect(getRecentMediaComments).toHaveBeenLastCalledWith("token", "m1", from.getTime());
+    expect(db.automation.update).not.toHaveBeenCalled();
+
+    db.automation.findMany.mockResolvedValue([engagement({ sweepFrom: from, rewindPending: true })]);
+    getRecentMediaComments.mockResolvedValue([comment("old", { timestamp: at(48 * 60) })]);
+    await reconcileComments();
+    expect(getRecentMediaComments).toHaveBeenLastCalledWith("token", "m1", NOW - 72 * 3600_000);
+    expect(queueAdd).toHaveBeenCalledTimes(1);
+    expect(db.automation.update).not.toHaveBeenCalled();
+
+    getRecentMediaComments.mockResolvedValue([]);
+    await reconcileComments();
+    expect(db.automation.update).toHaveBeenCalledWith({ where: { id: "engage" }, data: { rewindPending: false } });
+  });
+
+  it("reads a post once per sweep for all campaigns on it, and never the ones the owner keeps", async () => {
+    getUserMedia.mockResolvedValue([{ id: "m1", permalink: "https://www.instagram.com/p/AAA/" }, { id: "m2", permalink: "https://www.instagram.com/p/KEEP/" }]);
+    const mine = { ...account, excludedPostCodes: ["KEEP"] };
+    db.automation.findMany.mockResolvedValue([campaign({ id: "a", postId: null, matchAnyPost: true, instagramAccount: mine }), campaign({ id: "b", postId: null, matchAnyPost: true, instagramAccount: mine })]);
+    await reconcileComments();
+    expect(getRecentMediaComments.mock.calls.map((c) => c[1])).toEqual(["m1"]);
   });
 });

@@ -40,8 +40,9 @@ const GEMINI_SCHEMA = {
     },
     publicReply: { type: "STRING", nullable: true },
     dmOpener: { type: "STRING", nullable: true },
+    offer: { type: "INTEGER", nullable: true },
   },
-  required: ["category", "publicReply", "dmOpener"],
+  required: ["category", "publicReply", "dmOpener", "offer"],
 };
 
 // Rotate the starting key so one key does not take every call.

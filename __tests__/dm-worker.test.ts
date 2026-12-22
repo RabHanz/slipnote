@@ -56,12 +56,13 @@ const {
     },
     operationalEvent: {
       create: vi.fn(),
+      findFirst: vi.fn(),
     },
     smartReply: {
-      findUnique: vi.fn(),
-      findMany: vi.fn(async () => []),
+      findMany: vi.fn(async (): Promise<unknown[]> => []),
       count: vi.fn(async () => 0),
-      create: vi.fn(async () => ({})),
+      upsert: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
   },
@@ -159,7 +160,8 @@ vi.mock("@/lib/billing/usage", () => ({
   releaseWorkspaceDMReservation: mockReleaseWorkspaceDMReservation,
 }));
 
-vi.mock("@/lib/smart/decide", () => ({
+vi.mock("@/lib/smart/decide", async (orig) => ({
+  ...(await orig<typeof import("../lib/smart/decide")>()),
   decideSmartReply: mockDecideSmartReply,
 }));
 vi.mock("@/lib/smart/store", () => ({ redisSmartStore: {} }));
@@ -172,6 +174,7 @@ vi.mock("@/lib/contacts", () => ({
   setAwaitingLead: mockSetAwaitingLead,
   tagContact: mockTagContact,
 }));
+vi.mock("@/lib/notify", () => ({ notifyWorkspace: vi.fn(async () => null) }));
 vi.mock("@/lib/integrations", () => ({ pushLead: vi.fn(async () => {}) }));
 const { mockWritePublicReply } = vi.hoisted(() => ({ mockWritePublicReply: vi.fn(async (): Promise<string | null> => null) }));
 vi.mock("@/lib/smart/public-reply", async (orig) => ({
@@ -1253,7 +1256,7 @@ describe("DM Worker — Smart replies", () => {
 
   beforeEach(() => {
     mockPrisma.automation.findMany.mockResolvedValue([smartAutomation]);
-    mockPrisma.smartReply.findUnique.mockResolvedValue(null);
+    mockPrisma.smartReply.findMany.mockResolvedValue([]);
     mockDecideSmartReply.mockResolvedValue(decision);
   });
 
@@ -1267,16 +1270,16 @@ describe("DM Worker — Smart replies", () => {
       "comment_555",
       expect.stringMatching(/^Here you go\.\n\nHey commenter_user!/)
     );
-    expect(mockPrisma.smartReply.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "SENT" }) })
+    expect(mockPrisma.smartReply.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: "SENT" }) })
     );
   });
 
   it("holds a model-written reply for approval and sends nothing", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([{ ...smartAutomation, smartApprovalFirstN: 5 }]);
     await getProcessor()(createMockJob());
-    expect(mockPrisma.smartReply.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "PENDING_APPROVAL" }) })
+    expect(mockPrisma.smartReply.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: "PENDING_APPROVAL" }) })
     );
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
     expect(mockPrisma.dmLog.create).not.toHaveBeenCalled();
@@ -1285,21 +1288,21 @@ describe("DM Worker — Smart replies", () => {
   it("ignores spam: logged, nothing sent", async () => {
     mockDecideSmartReply.mockResolvedValue({ ...decision, category: "spam", ignore: true, sendResource: false, publicReply: null });
     await getProcessor()(createMockJob());
-    expect(mockPrisma.smartReply.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "IGNORED" }) })
+    expect(mockPrisma.smartReply.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ status: "IGNORED" }) })
     );
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
   });
 
   it("acts on an approved decision without asking the model again", async () => {
-    mockPrisma.smartReply.findUnique.mockResolvedValue({ ...decision, status: "APPROVED" });
+    mockPrisma.smartReply.findMany.mockResolvedValue([{ ...decision, automationId: smartAutomation.id, status: "APPROVED" }]);
     await getProcessor()(createMockJob());
     expect(mockDecideSmartReply).not.toHaveBeenCalled();
     expect(mockSendPrivateReply).toHaveBeenCalled();
   });
 
   it("does not act twice on a comment already decided", async () => {
-    mockPrisma.smartReply.findUnique.mockResolvedValue({ ...decision, status: "PENDING_APPROVAL" });
+    mockPrisma.smartReply.findMany.mockResolvedValue([{ ...decision, automationId: smartAutomation.id, status: "REJECTED" }]);
     await getProcessor()(createMockJob());
     expect(mockSendPrivateReply).not.toHaveBeenCalled();
   });
@@ -1814,7 +1817,7 @@ describe("DM Worker — account-wide engagement and the 429 queue", () => {
   it("queues a non-keyword comment for 15 minutes when every Gemini key is out", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([engagement]);
     mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
-    mockPrisma.smartReply.findUnique.mockResolvedValue(null);
+    mockPrisma.smartReply.findMany.mockResolvedValue([]);
     mockDecideSmartReply.mockResolvedValue({
       category: "chat", ignore: true, sendResource: false, publicReply: null, dmOpener: null,
       source: "fallback", note: "model unavailable: No Gemini key answered (last status 429)", matchedKeyword: null, provider: null,
@@ -1825,14 +1828,14 @@ describe("DM Worker — account-wide engagement and the 429 queue", () => {
       expect.objectContaining({ smartRetry: 1, firstSeenAt: expect.any(String) }),
       expect.objectContaining({ delay: 15 * 60_000, jobId: "comment_retry_comment_555_1" })
     );
-    expect(mockPrisma.smartReply.create).not.toHaveBeenCalled();
+    expect(mockPrisma.smartReply.upsert).not.toHaveBeenCalled();
     expect(mockSendCommentReply).not.toHaveBeenCalled();
   });
 
   it("gives up once the comment is about 6 hours old", async () => {
     mockPrisma.automation.findMany.mockResolvedValue([engagement]);
     mockMatchKeywords.mockReturnValue({ matched: false, matchedKeyword: null });
-    mockPrisma.smartReply.findUnique.mockResolvedValue(null);
+    mockPrisma.smartReply.findMany.mockResolvedValue([]);
     mockDecideSmartReply.mockResolvedValue({
       category: "chat", ignore: true, sendResource: false, publicReply: null, dmOpener: null,
       source: "fallback", note: "model unavailable: 429", matchedKeyword: null, provider: null,

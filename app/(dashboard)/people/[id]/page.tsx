@@ -35,6 +35,8 @@ const KIND: Record<string, string> = {
   owner_answer: "Your note",
 };
 const PRIVATE_SUBJECT: Record<string, string> = { health: "Health", money: "Money", family: "Family", identifier: "Contact details" };
+/** Enough to know them by; the rest folds, so the conversation is near on a phone. */
+const FIRST_SHOWN = 4;
 const WHERE: Record<string, string> = { comment: "comment", dm: "DM", story: "story" };
 
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -110,6 +112,33 @@ function Memory({ rows, onChange }: { rows: Remembered[]; onChange: () => Promis
     setSaving(null);
   };
 
+  const row = (m: Remembered) => (
+    <li key={m.id} className="space-y-1.5 py-3" data-testid="memory-row">
+      <p className="text-xs text-muted">
+        {[
+          KIND[m.kind] ?? m.kind,
+          PRIVATE_SUBJECT[m.sensitivity] && `${PRIVATE_SUBJECT[m.sensitivity]}: never raised first in public`,
+          m.chainOfRead?.some((r) => r.kind === "customer-message") && "from a DM, never used in public",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <p className="text-sm text-foreground">{m.statement}</p>
+      {m.quoteRef && <p className="border-l-2 border-border pl-2 text-xs text-muted">&ldquo;{m.quoteRef}&rdquo;</p>}
+      <div className="flex flex-wrap items-center gap-x-4 text-xs">
+        {m.state === "live" ? (
+          <MemoryButton label="Don't use" disabled={saving === m.id} onClick={() => act(m.id, "withhold")} />
+        ) : (
+          <MemoryButton label="Use it again" disabled={saving === m.id} onClick={() => act(m.id, "release")} />
+        )}
+        <MemoryButton label="Forget" disabled={saving === m.id} onClick={() => act(m.id, "forget")} />
+        <span className="ml-auto text-muted">
+          {m.state === "live" ? (m.expiresAt ? `until ${dayOf(m.expiresAt)}` : `since ${dayOf(m.recordedAt)}`) : "Not used now"}
+        </span>
+      </div>
+    </li>
+  );
+
   return (
     <section className="space-y-3 lg:order-2" aria-labelledby="remembered">
       <h2 id="remembered" className="label-mono">
@@ -117,34 +146,13 @@ function Memory({ rows, onChange }: { rows: Remembered[]; onChange: () => Promis
       </h2>
       {problem && <p className="text-sm text-error">{problem}</p>}
       {open.length === 0 && <p className="text-sm text-muted">Nothing yet. It fills in when they say something about themselves.</p>}
-      <ul className="divide-y divide-border border-y border-border">
-        {open.map((m) => (
-          <li key={m.id} className="space-y-1.5 py-3" data-testid="memory-row">
-            <p className="text-xs text-muted">
-              {[
-                KIND[m.kind] ?? m.kind,
-                PRIVATE_SUBJECT[m.sensitivity] && `${PRIVATE_SUBJECT[m.sensitivity]}: never raised first in public`,
-                m.chainOfRead?.some((r) => r.kind === "customer-message") && "from a DM, never used in public",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            <p className="text-sm text-foreground">{m.statement}</p>
-            {m.quoteRef && <p className="border-l-2 border-border pl-2 text-xs text-muted">&ldquo;{m.quoteRef}&rdquo;</p>}
-            <div className="flex flex-wrap items-center gap-x-4 text-xs">
-              {m.state === "live" ? (
-                <MemoryButton label="Don't use" disabled={saving === m.id} onClick={() => act(m.id, "withhold")} />
-              ) : (
-                <MemoryButton label="Use it again" disabled={saving === m.id} onClick={() => act(m.id, "release")} />
-              )}
-              <MemoryButton label="Forget" disabled={saving === m.id} onClick={() => act(m.id, "forget")} />
-              <span className="ml-auto text-muted">
-                {m.state === "live" ? (m.expiresAt ? `until ${dayOf(m.expiresAt)}` : `since ${dayOf(m.recordedAt)}`) : "Not used now"}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <ul className="divide-y divide-border border-y border-border">{open.slice(0, FIRST_SHOWN).map(row)}</ul>
+      {open.length > FIRST_SHOWN && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 text-foreground">{open.length - FIRST_SHOWN} more</summary>
+          <ul className="divide-y divide-border border-y border-border">{open.slice(FIRST_SHOWN).map(row)}</ul>
+        </details>
+      )}
       {past.length > 0 && (
         <details className="text-sm text-muted">
           <summary className="cursor-pointer py-2">No longer true or out of date ({past.length})</summary>
@@ -225,7 +233,7 @@ function Slip({ line, account }: { line: Line; account: string | null }) {
 
 function WhyNote({ why }: { why: Why }) {
   const built = [
-    why.remembered.length > 0 && `What it remembered: ${why.remembered.join("; ")}`,
+    why.remembered.length > 0 && `What it remembered: ${why.remembered.map((r) => r.replace(/\.$/, "")).join(" · ")}`,
     why.moments > 0 && `It read ${count(why.moments, "earlier moment")} with them.`,
     why.knowledge.length > 0 && `From your pages: ${why.knowledge.slice(0, 4).join(", ")}`,
     why.note && `Note: ${why.note}`,
@@ -234,7 +242,7 @@ function WhyNote({ why }: { why: Why }) {
   return (
     <details className="max-w-[85%] text-xs text-muted sm:max-w-[75%]" data-testid="why">
       <summary className="cursor-pointer py-2 text-right underline decoration-border underline-offset-4 sm:py-1">Why this reply</summary>
-      <div className="space-y-1 border-r-2 border-border pr-3 text-right">
+      <div className="space-y-1 border-l-2 border-border pl-3">
         {why.line && <p className="text-foreground">{why.line}</p>}
         {built.map((b) => (
           <p key={b}>{b}</p>

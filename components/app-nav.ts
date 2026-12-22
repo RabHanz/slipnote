@@ -80,7 +80,8 @@ const matches = (pathname: string, href: string) =>
 export function sectionFor(pathname: string): NavSection | null {
   return (
     sections.find((s) => s.pages.some((p) => matches(pathname, p.href))) ??
-    (/^\/(automations|posts)\b/.test(pathname) ? sections[1] : null)
+    (/^\/(automations|posts)\b/.test(pathname) ? sections[1] : null) ??
+    (matches(pathname, "/people") ? (sections.find((s) => s.label === "People") ?? null) : null)
   );
 }
 

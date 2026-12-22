@@ -43,6 +43,10 @@ describe("conditions, HTTP step, shared values", () => {
     expect(meetsCondition({ type: "tag", key: "vip" }, null)).toBe(false);
     expect(meetsCondition({ type: "field", key: "city", value: "Leeds" }, { tags: [], fields: { city: "leeds" } })).toBe(true);
     expect(meetsCondition({ type: "field", key: "email" }, { tags: [], fields: {} })).toBe(false);
+    // not: everyone except the people who match, a person we have never seen included
+    expect(meetsCondition({ type: "tag", key: "got-guide", not: true }, { tags: ["got-guide"], fields: {} })).toBe(false);
+    expect(meetsCondition({ type: "tag", key: "got-guide", not: true }, { tags: [], fields: {} })).toBe(true);
+    expect(meetsCondition({ type: "tag", key: "got-guide", not: true }, null)).toBe(true);
     expect(fillPlaceholders("{field.a}-{bot.b}-{field.none}", { a: "1" }, { b: "2" })).toBe("1-2-");
   });
 

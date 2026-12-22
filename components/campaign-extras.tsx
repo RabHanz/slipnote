@@ -47,7 +47,7 @@ export interface CampaignExtras {
   removeTags: string[];
   dmMessageVariants: string[];
   dmCards: CardItem[];
-  condition: { type: "tag" | "field"; key: string; value?: string } | null;
+  condition: { type: "tag" | "field"; key: string; value?: string; not?: boolean } | null;
   conditionElseMessage: string;
   // Free-to-paid window: freeUntil is a datetime-local value in the editor, ISO once cleaned.
   freeUntil: string | null;
@@ -197,7 +197,7 @@ export function cleanExtras(e: CampaignExtras): CampaignExtras {
       }))
       .filter((c) => c.title),
     condition: e.condition?.key.trim()
-      ? { type: e.condition.type, key: e.condition.key.trim().toLowerCase(), ...(e.condition.value?.trim() ? { value: e.condition.value.trim() } : {}) }
+      ? { type: e.condition.type, key: e.condition.key.trim().toLowerCase(), ...(e.condition.value?.trim() ? { value: e.condition.value.trim() } : {}), ...(e.condition.not ? { not: true } : {}) }
       : null,
     conditionElseMessage: e.conditionElseMessage.trim(),
     freeUntil: e.freeUntil ? new Date(e.freeUntil).toISOString() : null,
@@ -575,15 +575,17 @@ export default function CampaignExtrasPanel({
       <Section title="Only for some people">
         <div className="flex flex-wrap gap-2">
           <select
-            value={value.condition?.type ?? ""}
-            onChange={(e) =>
-              set({ condition: e.target.value ? { type: e.target.value as "tag" | "field", key: value.condition?.key ?? "" } : null })
-            }
+            value={value.condition ? (value.condition.not && value.condition.type === "tag" ? "tag-not" : value.condition.type) : ""}
+            onChange={(e) => {
+              const [type, not] = e.target.value.split("-");
+              set({ condition: type ? { type: type as "tag" | "field", key: value.condition?.key ?? "", ...(not ? { not: true } : {}) } : null });
+            }}
             className={`${inputClass} max-w-[12rem]`}
             aria-label="Condition"
           >
             <option value="">Everyone gets the DM</option>
             <option value="tag">Only people tagged</option>
+            <option value="tag-not">Everyone except people tagged</option>
             <option value="field">Only people whose answer</option>
           </select>
           {value.condition && (

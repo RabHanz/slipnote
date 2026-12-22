@@ -21,6 +21,12 @@
 FROM node:20-slim AS build
 WORKDIR /app
 
+# Prisma picks its schema engine at install time by the OpenSSL it finds. Without this it packs the 1.1 engine,
+# and `prisma migrate deploy` then downloads the 3.0 one at every start, so no internet meant no start.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 RUN npm ci
 

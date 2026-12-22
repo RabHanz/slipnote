@@ -158,6 +158,7 @@ describe("createAutomationSchema", () => {
     expect(ok({ ...base, leadCaptureType: "address" })).toBe(false);
     expect(ok({ ...base, trackedDestinationUrl: "not a url" })).toBe(false);
     expect(ok({ ...base, condition: { type: "tag", key: "vip" } })).toBe(true);
+    expect(ok({ ...base, condition: { type: "tag", key: "vip", not: true } })).toBe(true);
     expect(ok({ ...base, condition: { type: "other", key: "vip" } })).toBe(false);
     expect(ok({ ...base, keywords: Array(11).fill("k") })).toBe(false);
     expect(ok({ ...base, followUpDelayMinutes: 1441 })).toBe(false);

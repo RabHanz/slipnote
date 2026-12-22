@@ -6,7 +6,8 @@
 import { prisma } from "@/lib/db/client";
 import { issueSlip } from "@/lib/spine/slip";
 
-export type Condition = { type: "tag" | "field"; key: string; value?: string };
+/** `not` turns it round: the people who do NOT match get the DM (e.g. everyone who was not sent it before). */
+export type Condition = { type: "tag" | "field"; key: string; value?: string; not?: boolean };
 type Fields = Record<string, string>;
 
 export function meetsCondition(
@@ -15,6 +16,10 @@ export function meetsCondition(
 ): boolean {
   const c = condition as Condition | null;
   if (!c?.key) return true;
+  return matchesCondition(c, contact) !== Boolean(c.not);
+}
+
+function matchesCondition(c: Condition, contact: { tags: string[]; fields: Fields } | null): boolean {
   if (c.type === "tag") return Boolean(contact?.tags.includes(c.key.toLowerCase()));
   const have = contact?.fields?.[c.key];
   return c.value ? have?.toLowerCase() === c.value.toLowerCase() : Boolean(have);

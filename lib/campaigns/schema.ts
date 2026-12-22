@@ -61,6 +61,8 @@ const condition = z.object({
   type: z.enum(["tag", "field"]),
   key: z.string().trim().min(1).max(50),
   value: z.string().trim().max(200).optional(),
+  // The people who do not match get the DM instead.
+  not: z.boolean().optional(),
 });
 
 // -- field groups, in the order tools list them -----------------------------

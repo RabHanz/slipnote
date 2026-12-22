@@ -25,7 +25,7 @@
  */
 import { postForPrompt, type PostContext } from "@/lib/posts/brief";
 import { callSmartModel, resolveProvider, type ModelUsage } from "@/lib/smart/llm";
-import { conductProblem, ENGLISH_JSON, englishOf, invitesToDm, LANGUAGE_RULES, questionsIn, type EnglishCopy } from "@/lib/smart/conduct";
+import { conductProblem, ENGLISH_JSON, englishOf, invitesToDm, LANGUAGE_CHECK, LANGUAGE_RULES, questionsIn, type EnglishCopy } from "@/lib/smart/conduct";
 import type { SmartOffer } from "@/lib/smart/decide";
 import { GEMINI_LEARN_SCHEMA, KNOWN_PERSON_RULES, learnedFrom, LEARN_JSON, LEARN_RULES, LEARN_SCHEMA, type PersonFact } from "@/lib/smart/learn";
 import { toneProblem, voiceChecks, VOICE_RULES, withoutEmoji } from "@/lib/smart/voice";
@@ -288,6 +288,7 @@ KNOWLEDGE PAGES:
 ${pages.map((p) => `- ${p.title}: ${p.url}`).join("\n") || "(none)"}
 KNOWLEDGE:
 ${docs.map((d) => `[${d.title}] (${d.url})\n${d.body}`).join("\n\n") || "(none matched)"}
+${LANGUAGE_CHECK}
 Answer with JSON only: {"category": "question"|"feedback"|"chat"|"spam", "reply": string or null, "docsUrl": string or null, "needsOwner": boolean, "reason": string or null, "ownerQuestion": string or null, "draft": string or null, "offer": number or null, ${ENGLISH_JSON}, ${LEARN_JSON}${input.tools ? ', "toolCalls": [{"tool": string, "args": string (JSON)}]' : ""}}${input.redo ? `\n${input.redo}` : ""}`;
 }
 

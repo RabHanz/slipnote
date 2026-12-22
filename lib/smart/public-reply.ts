@@ -8,7 +8,7 @@
 import { postForPrompt, type PostContext } from "@/lib/posts/brief";
 import { callSmartModel, resolveProvider, type ModelUsage } from "@/lib/smart/llm";
 import { sameWords } from "@/lib/utils/same-words";
-import { conductProblem, ENGLISH_JSON, englishOf, LANGUAGE_RULES, wordsIn, type EnglishCopy } from "@/lib/smart/conduct";
+import { conductProblem, ENGLISH_JSON, englishOf, LANGUAGE_CHECK, LANGUAGE_RULES, wordsIn, type EnglishCopy } from "@/lib/smart/conduct";
 import { KNOWN_PERSON_RULES } from "@/lib/smart/learn";
 import { POST_RULES, type ThreadLine } from "@/lib/smart/post-rules";
 import { toneProblem, voiceChecks, VOICE_RULES, type VoiceChecks } from "@/lib/smart/voice";
@@ -22,6 +22,7 @@ export const PUBLIC_REPLY_SYSTEM = `You write the public reply an Instagram acco
 ${VOICE_RULES}
 ${POST_RULES}
 ${LANGUAGE_RULES}
+${LANGUAGE_CHECK}
 Answer with JSON only: {"reply": "...", ${ENGLISH_JSON}}`;
 
 const SCHEMA = { type: "object", properties: { reply: { type: "string" }, messageEnglish: { type: ["string", "null"] }, replyEnglish: { type: ["string", "null"] } }, required: ["reply"] };
@@ -52,7 +53,7 @@ export function checkReply(raw: string, used: string[], comment = "", checks: Pa
   let reply: string;
   let english: EnglishCopy;
   try {
-    const answer = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reply?: unknown };
+    const answer = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { reply?: unknown; messageEnglish?: unknown; replyEnglish?: unknown };
     reply = String(answer.reply ?? "");
     english = englishOf(answer);
   } catch {

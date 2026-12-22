@@ -13,6 +13,10 @@ export type EnglishCopy = { reply?: string | null; comment?: string | null };
 export const LANGUAGE_RULES = `Language: answer in the language and the script of the message in front of you: Spanish gets Spanish, Urdu in Latin letters gets Urdu in Latin letters, Arabic gets Arabic, and a mix gets the same easy mix. A keyword, an emoji or a word too short to tell takes the language of their earlier messages, else the language of the post. If the account's own words about how it talks name a language, that one wins over all of this. Write it the way a native speaker would type it: a joke that works in that language, never a translated one. Links, prices, names and the words people comment stay exactly as they are.
 messageEnglish and replyEnglish: a faithful English copy of their message and of your reply, each null when it is already in English.`;
 
+/** Said last, right before the answer: a long English prompt pulls a reply into English. */
+export const LANGUAGE_CHECK =
+  "Before you answer, check the language of the reply: the one they just wrote in (Urdu in Latin letters is not English), or, when they sent only an emoji or a bare word, the one their earlier messages are in. Only the account's own words about language can change that.";
+
 export const ENGLISH_JSON = '"messageEnglish": string or null, "replyEnglish": string or null';
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);

@@ -159,6 +159,7 @@ function queueComment(queue: DmQueue, comment: WebhookCommentEvent) {
       commenterName: comment.commenterName,
       mediaId: comment.mediaId,
       originalMediaId: comment.originalMediaId,
+      parentId: comment.parentId,
       source: "WEBHOOK",
       live: comment.live,
     },

@@ -1769,7 +1769,7 @@ describe("DM Worker — smart public replies", () => {
     mockWritePublicReply.mockResolvedValueOnce("Sam, the fridge sheet is in your DMs.");
     await getProcessor()(createMockJob());
     expect(mockWritePublicReply).toHaveBeenCalledWith(
-      expect.objectContaining({ postTopic: "The fridge sheet", used: ["Sent! Check your DMs"], username: "commenter_user" })
+      expect.objectContaining({ post: { caption: "The fridge sheet" }, used: ["Sent! Check your DMs"], username: "commenter_user" })
     );
     expect(mockSendCommentReply).toHaveBeenCalledWith("decrypted_token", "comment_555", "Sam, the fridge sheet is in your DMs.");
     expect(mockPrisma.dmLog.update).toHaveBeenCalledWith(

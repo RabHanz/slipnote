@@ -202,7 +202,7 @@ async function postPublicReply(
   if (!wanted) return;
   const { commentId, commenterName } = comment;
   try {
-    const words = smart?.publicReply ?? (await choosePublicReply(campaign, pool, accessToken, comment));
+    const words = smart?.publicReply ?? (await choosePublicReply(campaign, pool, comment));
     if (!words) throw new Error("No public reply to send");
     const text = renderMessageWithTracking({ message: words, commenterName, trackedLinks: campaign.trackedLinks });
     await sendCommentReply(accessToken, commentId, text);

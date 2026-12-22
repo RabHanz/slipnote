@@ -8,7 +8,9 @@ import { accountPrincipal, modelChain, PROMPT_VERSION } from "@/lib/person/actor
 import { assemble, loadRecord } from "@/lib/person/context";
 import { writeMemory } from "@/lib/person/door";
 import { openEscalation } from "@/lib/person/escalate";
+import { contextOf } from "@/lib/posts/brief-store";
 import { decideDm, type EscalationStyle } from "@/lib/smart/dm-answer";
+import { recordUse } from "@/lib/smart/usage";
 import { recordEvent } from "@/lib/spine/record";
 import { formatError, LOG } from "./shared";
 
@@ -108,6 +110,12 @@ export async function sendSmartDmAnswer(
   const personId = record?.personId ?? null;
   const username = record?.username ?? null;
 
+  // The post they last commented on: what a DM is often about. Without its brief the answer is as before.
+  const lastComment = [...(record?.events ?? [])].reverse().find((e) => e.type === "comment.received" && e.mediaPermalink);
+  const brief = lastComment
+    ? await prisma.postBrief.findFirst({ where: { instagramAccountId: account.id, permalink: lastComment.mediaPermalink } }).catch(() => null)
+    : null;
+
   // Knowledge, procedures and tools are this account's own; nothing crosses from another account.
   const brain = await accountBrain(account, text, { personId, igsid: userId, username, eventKey, dryRun: false });
   let decision: Decision | null = null;
@@ -119,6 +127,8 @@ export async function sendSmartDmAnswer(
       ...brain,
       recent,
       context,
+      post: brief ? contextOf(brief) : null,
+      onUsage: (usage) => void recordUse(account, "dm", eventKey ?? userId, usage),
       style: ESCALATION_STYLES.includes(account.escalationReply as EscalationStyle)
         ? (account.escalationReply as EscalationStyle)
         : "partial",

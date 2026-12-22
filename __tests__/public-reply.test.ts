@@ -25,18 +25,19 @@ describe("smart public replies", () => {
   it("gives the model the post, the username and what was used; null when it fails", async () => {
     const call = vi.fn(async () => '{"reply":"Three lines on the fridge, Sam. It\'s in your DMs."}');
     const reply = await writePublicReply(
-      { username: "sam.cooks", commentText: "Fridge", postTopic: "The fridge sheet", brandVoice: null, used: ["Sent!"] },
+      { username: "sam.cooks", commentText: "Fridge", post: { caption: "The fridge sheet", onScreen: "Monday: pasta" }, brandVoice: null, used: ["Sent!"] },
       call
     );
     expect(reply).toContain("Sam");
     const user = (call.mock.calls[0] as unknown as [{ user: string }])[0].user;
     expect(user).toContain("sam.cooks");
     expect(user).toContain("The fridge sheet");
-    expect(user).toContain('"Sent!"');
+    expect(user).toContain("Monday: pasta");
+    expect((call.mock.calls[0] as unknown as [{ system: string }])[0].system).toContain('"Sent!"');
     const failing = vi.fn(async () => {
       throw new Error("429");
     });
-    expect(await writePublicReply({ username: null, commentText: "x", postTopic: "", brandVoice: null, used: [] }, failing)).toBeNull();
+    expect(await writePublicReply({ username: null, commentText: "x", post: null, brandVoice: null, used: [] }, failing)).toBeNull();
   });
 });
 

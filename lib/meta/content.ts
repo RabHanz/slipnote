@@ -108,6 +108,22 @@ export async function getMediaInfo(
   return { caption: media.caption ?? "", permalink: media.permalink ?? "", timestamp: media.timestamp ?? "" };
 }
 
+/** The picture or video of a post, or of one slide of a carousel. */
+export type PostMediaItem = { media_type?: string; media_url?: string; thumbnail_url?: string; alt_text?: string };
+/** One post with everything needed to look at it. */
+export type PostMedia = PostMediaItem & { id: string; caption?: string; permalink?: string; timestamp?: string; children?: { data?: PostMediaItem[] } };
+
+/**
+ * Meta leaves media_url out of a video whose sound is copyrighted or licensed,
+ * the account's own posts included, so it is always optional; thumbnail_url
+ * (video only) stays (developers.facebook.com, instagram-media reference, read
+ * 22 Dec 2026). The addresses are signed and expire: use them at once.
+ */
+export async function getPostMedia(accessToken: string, mediaId: string): Promise<PostMedia> {
+  const item = "media_type,media_url,thumbnail_url,alt_text";
+  return graphRequest<PostMedia>(graphUrl(mediaId, { fields: `id,caption,permalink,timestamp,${item},children{${item}}` }), { bearer: accessToken });
+}
+
 /**
  * Per-post insight metrics. Needs `instagram_business_manage_insights`, so an
  * account connected before that scope throws a PermissionError. Which metrics
@@ -154,6 +170,18 @@ export async function getRecentMediaComments(accessToken: string, mediaId: strin
     return Boolean(oldest?.timestamp) && Date.parse(oldest!.timestamp) < sinceMs;
   });
   return comments.filter((comment) => !comment.timestamp || Date.parse(comment.timestamp) >= sinceMs).slice(0, max);
+}
+
+/**
+ * The thread a reply sits in: the comment it answers, then the replies that
+ * came before it, oldest first. Instagram threads are one level deep, so this is all of it.
+ */
+export async function getCommentThread(accessToken: string, parentId: string, commentId: string): Promise<{ fromId?: string; username?: string; text: string }[]> {
+  const url = graphUrl(parentId, { fields: "text,from,replies.limit(50){id,text,from,timestamp}" });
+  const parent = await graphRequest<Omit<InstagramComment, "replies"> & { replies?: { data?: InstagramComment[] } }>(url, { bearer: accessToken });
+  const replies = [...(parent.replies?.data ?? [])].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const upTo = replies.findIndex((r) => r.id === commentId);
+  return [parent, ...(upTo === -1 ? replies : replies.slice(0, upTo))].map((c) => ({ fromId: c.from?.id, username: c.from?.username, text: c.text ?? "" }));
 }
 
 // --- Direct messages -----------------------------------------------------

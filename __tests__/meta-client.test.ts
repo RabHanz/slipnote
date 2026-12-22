@@ -177,6 +177,24 @@ describe("reads", () => {
   });
 });
 
+describe("comment threads", () => {
+  it("gives the parent and the replies before this comment, oldest first", async () => {
+    reply({
+      id: "c0",
+      text: "Is this real?",
+      from: { id: "u1", username: "ana" },
+      replies: {
+        data: [
+          { id: "c2", text: "this one", from: { id: "u1", username: "ana" }, timestamp: "2026-12-01T12:00:00+0000" },
+          { id: "c1", text: "It is.", from: { id: "us", username: "brand" }, timestamp: "2026-12-01T11:00:00+0000" },
+          { id: "c3", text: "later", from: { id: "u2" }, timestamp: "2026-12-01T13:00:00+0000" },
+        ],
+      },
+    });
+    expect((await meta.getCommentThread("tok", "c0", "c2")).map((l) => l.text)).toEqual(["Is this real?", "It is."]);
+  });
+});
+
 describe("paged reads", () => {
   it("follows media pages until max, asking for at most 100 a page", async () => {
     reply({ data: [{ id: "1" }, { id: "2" }], paging: { next: "https://graph.instagram.com/v99.0/next?page=2" } });

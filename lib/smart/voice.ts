@@ -12,7 +12,8 @@ export const VOICE_RULES = [
   "Don't treat the person as a stranger who needs everything explained.",
   "A reply can't act: never say you added, set up, scheduled or saved anything for them.",
   "One or two short lines, 20 words at most. Don't hedge (\"Fair question\", \"I can't vouch\"). Use their first name only sometimes, and only when their username plainly contains one.",
-  "No em dashes. Never \"Great question\". At most one exclamation mark. On a playful message one or two warm emoji are fine; otherwise usually none.",
+  "No em dashes. Never \"Great question\". At most one exclamation mark. On a playful message one or two warm emoji are fine; on any other comment, none.",
+  "Don't name the app, the product or the account unless the person did (\"it\" or \"you can\" will do); a question asking which app this is may be answered with its name.",
   "Never mention AI. Never guess a gender or family role from a name; only use one the person used themselves.",
   "The account's own voice and its example replies below are the model for the register. Match their spirit, never their words.",
 ].join("\n");
@@ -66,9 +67,11 @@ export function toneProblem(reply: string, used: string[], comment = "", checks:
   // Asked about AI tools ("can I use it with Claude?"), the answer may name them; otherwise never.
   const askedAboutAi = /\b(ai|claude|chatgpt|gpt|gemini|mcp|bot)\b/i.test(comment);
   if (!askedAboutAi && /\b(ai|a\.i\.|bot|chatgpt|claude|gemini|automated|algorithm)\b/i.test(reply)) return "mentions AI";
-  if (/\b(sign ?up|subscribe|buy|shop now|discount|deal|offer|trial|premium|upgrade|download|install|link in bio)\b/i.test(reply)) {
+  if (/\b(sign ?up|subscribe|buy|shop now|discount|deal|offer|trial|premium|upgrade|download|install)\b/i.test(reply)) {
     return "sales line";
   }
+  // Pointing at the bio is an answer to someone asking where to find it, and a plug to anyone else.
+  if (/\blink in bio\b/i.test(reply) && !/\b(where|link|find|get)\b/i.test(comment)) return "sales line";
   // The product or the account's own name, only when the person brought it up.
   const product = new RegExp(`\\b(${["app", ...(checks.brandTerms ?? [])].map(escapeRe).join("|")})\\b`, "i");
   if (product.test(reply) && !product.test(comment)) return "mentions the product";

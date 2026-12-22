@@ -1,10 +1,13 @@
 import { createHash } from "crypto";
 import { z } from "zod";
+import { postForPrompt, type PostContext } from "@/lib/posts/brief";
 import { fuzzyKeywordMatch } from "./fuzzy";
+import { POST_RULES, type ThreadLine } from "./post-rules";
 import { toneProblem, voiceChecks, VOICE_RULES, type VoiceChecks } from "./voice";
 import {
   callSmartModel,
   resolveProvider,
+  type ModelUsage,
   type SmartProvider,
 } from "./llm";
 
@@ -46,6 +49,11 @@ export interface SmartDecision {
 
 export interface SmartInput {
   commentText: string;
+  /** The post the comment is on: its id, and what it shows and says (lib/posts/brief-store.ts). */
+  mediaId?: string;
+  post?: PostContext | null;
+  /** When the comment is a reply: the thread it sits in, oldest first. */
+  thread?: ThreadLine[] | null;
   commenterName?: string | null;
   keywords: string[];
   igUserId: string;
@@ -58,6 +66,7 @@ export interface SmartInput {
   recentReplies: string[];
   provider?: string | null;
   dailyLimit: number;
+  onUsage?: (usage: ModelUsage) => void;
 }
 
 /** Cache and daily budget; Redis in production, a Map in tests. */
@@ -115,9 +124,12 @@ export function buildPrompt(input: SmartInput, keywordFound: boolean) {
     "Categories: keyword_in_sentence (asks for the resource in a sentence), question (a real question), gaming (playing with or mocking the keyword to look clever, still wants it; a joke or a request to the app that never touches the keyword or the resource is chat, not gaming), chat (a normal comment), spam (bots, promo, gibberish), abusive (insults, hate).",
     "publicReply: specific to what they wrote, no hashtags, no links. If the resource is being sent, say it is in their DMs in your own words. For gaming, be witty and good-natured.",
     VOICE_RULES,
+    POST_RULES,
     "dmOpener: one short friendly line that starts the DM, specific to their comment, no links.",
-    "Only say something is in their DMs when keywordFound is true or the category is keyword_in_sentence or gaming. For a question or chat, answer in the reply itself.",
-    "Never state prices, features, dates or other facts that are not written under 'Who we are'. If you don't know, say so warmly and invite them to send a DM.",
+    input.keywords.length > 0
+      ? "Only say something is in their DMs when keywordFound is true or the category is keyword_in_sentence or gaming. For a question or chat, answer in the reply itself."
+      : "Nothing is ever sent from here: never say something was sent, is on its way or is in their DMs. Answer in the reply itself, or invite them to send a DM. The category is question, chat, spam or abusive.",
+    "Never state prices, features, dates or other facts that are not written under 'Who we are' or in the post's own words. If you don't know, say so warmly and invite them to send a DM.",
     "For spam or abusive, set both to null.",
     "Never reuse the wording of these recent replies:",
     ...input.recentReplies.slice(0, 8).map((r) => `- ${r}`),
@@ -131,6 +143,8 @@ export function buildPrompt(input: SmartInput, keywordFound: boolean) {
     comment: input.commentText.slice(0, 600),
     from: input.commenterName ?? null,
     keywordFound,
+    post: postForPrompt(input.post),
+    ...(input.thread?.length ? { thread: input.thread } : {}),
   });
   return { system, user };
 }
@@ -141,6 +155,9 @@ export function parseModelJson(raw: string): unknown {
   const end = raw.lastIndexOf("}");
   return JSON.parse(start >= 0 && end > start ? raw.slice(start, end + 1) : raw);
 }
+
+const CLAIMS_A_DM = /\b(in|into|to|check) your (dms?|inbox|messages)\b|\b(just|already) sent\b|^sent\b/i;
+const isDropped = (category: SmartCategory) => category === "spam" || category === "abusive";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -196,18 +213,28 @@ export async function decideSmartReply(
 
   const provider = resolveProvider(input.provider);
   const { system, user } = buildPrompt(input, fuzzy.matched);
+  // The comment as written (an emoji is all some comments are) and the post it is on: only the same
+  // words on the same post may share a reading.
   const cacheKey =
-    "smart:v1:" +
+    "smart:v2:" +
     createHash("sha256")
-      .update([provider, input.igUserId, input.keywords.join(","), input.brandVoice ?? "", input.resourceDescription ?? "", input.personBrief ?? "", norm(input.commentText)].join("\u0000"))
+      .update([provider, input.igUserId, input.keywords.join(","), input.brandVoice ?? "", input.resourceDescription ?? "", input.personBrief ?? "", input.mediaId ?? "", user].join("\u0000"))
       .digest("hex");
+
+  // The resource goes to anyone who asked for it in any form, including
+  // someone gaming the keyword (the Director's rule, 17 Nov 2026).
+  // A campaign with no keywords (the account-wide engagement one) only talks; it never DMs.
+  const resourceGoes = (category: SmartCategory) =>
+    input.keywords.length > 0 && (fuzzy.matched || category === "keyword_in_sentence" || category === "gaming");
 
   let output: ModelOutput | null = null;
   let source: SmartDecision["source"] = "model";
   const cached = await store.get(cacheKey).catch(() => null);
   if (cached) {
     const parsed = modelOutput.safeParse(JSON.parse(cached));
-    if (parsed.success) {
+    // Its words were already posted once and are never posted again, so a cached reading is only of use
+    // where none are needed: a drop, or the DM going out. Otherwise the next person would get silence.
+    if (parsed.success && (isDropped(parsed.data.category) || resourceGoes(parsed.data.category))) {
       output = parsed.data;
       source = "cache";
     }
@@ -219,22 +246,22 @@ export async function decideSmartReply(
       .catch(() => Number.POSITIVE_INFINITY);
     if (used > input.dailyLimit) return fallback("daily smart-reply budget reached");
     try {
-      const raw = await callModel({ provider, system, user, schema: MODEL_SCHEMA });
+      const raw = await callModel({ provider, system, user, schema: MODEL_SCHEMA, onUsage: input.onUsage });
       const parsed = modelOutput.safeParse(parseModelJson(raw));
       if (!parsed.success) return fallback("model answer was not valid");
       output = parsed.data;
       await store.set(cacheKey, JSON.stringify(output), 7 * 86400).catch(() => {});
     } catch (error) {
       return fallback(
-        error instanceof Error && error.name === "AbortError"
-          ? "model took longer than 5 s"
+        error instanceof Error && /^(Abort|Timeout)Error$/.test(error.name)
+          ? "model unavailable: it took too long"
           : `model unavailable: ${error instanceof Error ? error.message : "unknown"}`
       );
     }
   }
 
   const category = output.category;
-  if (category === "spam" || category === "abusive") {
+  if (isDropped(category)) {
     return {
       ...base,
       provider,
@@ -247,15 +274,13 @@ export async function decideSmartReply(
     };
   }
 
-  // The resource goes to anyone who asked for it in any form, including
-  // someone gaming the keyword (the Director's rule, 17 Nov 2026).
-  // A campaign with no keywords (the account-wide engagement one) only talks; it never DMs.
-  const sendResource =
-    input.keywords.length > 0 && (fuzzy.matched || category === "keyword_in_sentence" || category === "gaming");
+  const sendResource = resourceGoes(category);
   // A cached answer was already posted once: reuse the classification only.
   const recent = source === "cache" ? [...input.recentReplies, output.publicReply ?? ""] : input.recentReplies;
   const checks = voiceChecks(input.brandVoice, input.accountName);
-  const publicReply = cleanLine(output.publicReply, recent, input.commentText, checks);
+  const written = cleanLine(output.publicReply, recent, input.commentText, checks);
+  // Asked for in the prompt, enforced here: no "it's in your DMs" when nothing goes out.
+  const publicReply = written && !sendResource && CLAIMS_A_DM.test(written) ? null : written;
   return {
     ...base,
     provider,

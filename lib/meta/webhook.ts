@@ -70,6 +70,8 @@ type CommentValue = {
   /** Older deliveries name the comment id this way. */
   comment_id?: string;
   text?: string;
+  /** On a reply inside a thread: the comment it answers. */
+  parent_id?: string;
   from?: Party & { username?: string };
   media?: Party & {
     /**
@@ -143,6 +145,8 @@ export interface WebhookCommentEvent extends AccountEvent {
    * Campaigns point at that post, so matching checks it alongside mediaId.
    */
   originalMediaId?: string;
+  /** On a reply inside a thread: the comment it answers. */
+  parentId?: string;
   /** A comment during an Instagram Live (field live_comments). */
   live?: boolean;
 }
@@ -266,6 +270,7 @@ export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent
       commenterName: commenter.username,
       mediaId,
       originalMediaId: boostedFrom === mediaId ? undefined : boostedFrom,
+      ...(value.parent_id ? { parentId: value.parent_id } : {}),
       ...(field === "live_comments" ? { live: true } : {}),
     };
   });

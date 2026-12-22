@@ -1,12 +1,17 @@
 import type { Job } from "bullmq";
 import { prisma } from "@/lib/db/client";
 import { workspaceHas } from "@/lib/entitlements";
+import { getCommentThread } from "@/lib/meta/client";
 import { briefFor, loadRecord } from "@/lib/person/context";
+import type { PostContext } from "@/lib/posts/brief";
+import { postContextFor } from "@/lib/posts/brief-store";
 import { decideSmartReply, type SmartDecision } from "@/lib/smart/decide";
 import { pickFallback, writePublicReply } from "@/lib/smart/public-reply";
+import type { ThreadLine } from "@/lib/smart/post-rules";
 import { redisSmartStore } from "@/lib/smart/store";
+import { recordUse } from "@/lib/smart/usage";
 import { getDMQueue, type ProcessCommentJob } from "../client";
-import { formatError, LOG, postInfo, type Campaign } from "./shared";
+import { formatError, LOG, postInfo, readToken, type Campaign } from "./shared";
 
 /*
  * Smart replies on comments: the model reads the comment and decides whether
@@ -56,6 +61,36 @@ async function personContext(
   }
 }
 
+const THREAD_WAIT_MS = 4_000;
+
+/**
+ * What the comment is under: the post, and the thread when it is a reply.
+ * Both come from what is at hand; a post not read yet, or a thread Meta does
+ * not return, leaves the reply as it would be without it. Never throws.
+ */
+async function commentSurroundings(campaign: Campaign, comment: ProcessCommentJob): Promise<{ post: PostContext | null; thread: ThreadLine[] | null }> {
+  const account = campaign.instagramAccount;
+  const token = readToken(account.accessToken);
+  if (!token) return { post: null, thread: null };
+  // An ad's comment carries the ad's id; the brief belongs to the post the ad was made from.
+  const mediaId = comment.originalMediaId ?? comment.mediaId;
+  const { caption } = await postInfo(token, mediaId);
+  // A Live is only readable while it runs: there is nothing to look at.
+  const post = comment.live
+    ? { caption }
+    : await postContextFor({ id: campaign.instagramAccountId, workspaceId: campaign.workspaceId, accessToken: account.accessToken }, mediaId, caption);
+  if (!comment.parentId) return { post, thread: null };
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), THREAD_WAIT_MS);
+  });
+  const lines = await Promise.race([getCommentThread(token, comment.parentId, comment.commentId).catch(() => null), late]);
+  clearTimeout(timer);
+  const isUs = (l: { fromId?: string; username?: string }) => l.fromId === account.instagramId || l.username === account.username;
+  const thread = lines?.slice(-8).map((l) => ({ from: isUs(l) ? "us" : (l.username ?? "someone"), text: l.text.slice(0, 300) }));
+  return { post, thread: thread ?? null };
+}
+
 /**
  * The public reply for this comment when no smart decision wrote one: a
  * model-written reply when the campaign asks for it and the plan has it, else
@@ -64,8 +99,7 @@ async function personContext(
 export async function choosePublicReply(
   campaign: Campaign,
   pool: string[],
-  accessToken: string,
-  comment: { mediaId: string; commentText: string; commenterName?: string | null; commenterId: string }
+  comment: ProcessCommentJob
 ): Promise<string | null> {
   const said = await prisma.dmLog.findMany({
     where: { automationId: campaign.id, publicReplyText: { not: null } },
@@ -76,14 +110,17 @@ export async function choosePublicReply(
   const used = said.map((row) => row.publicReplyText as string);
   if (campaign.smartPublicReplyEnabled && (await workspaceHas(campaign.workspaceId, "smart_replies"))) {
     const person = await personContext(campaign.workspaceId, campaign.instagramAccountId, comment.commenterId);
+    const { post, thread } = await commentSurroundings(campaign, comment);
     const written = await writePublicReply({
       username: comment.commenterName,
       commentText: comment.commentText,
-      postTopic: (await postInfo(accessToken, comment.mediaId)).caption,
+      post,
+      thread,
       brandVoice: campaign.instagramAccount.brandVoice,
       accountName: person.accountName,
       personBrief: person.brief,
       used,
+      onUsage: (usage) => void recordUse({ id: campaign.instagramAccountId, workspaceId: campaign.workspaceId }, "public_reply", comment.commentId, usage),
     });
     if (written) return written;
   }
@@ -122,9 +159,13 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob):
   });
   const person = await personContext(campaign.workspaceId, campaign.instagramAccountId, comment.commenterId);
   const account = campaign.instagramAccount;
+  const { post, thread } = await commentSurroundings(campaign, comment);
   const decision = await decideSmartReply(
     {
       commentText: comment.commentText,
+      mediaId: comment.originalMediaId ?? comment.mediaId,
+      post,
+      thread,
       commenterName: comment.commenterName,
       keywords: campaign.keywords,
       igUserId: account.instagramId,
@@ -135,6 +176,7 @@ export async function readSmart(campaign: Campaign, comment: ProcessCommentJob):
       recentReplies: recent.map((r) => r.publicReply as string),
       provider: account.smartProvider,
       dailyLimit: account.smartDailyLimit,
+      onUsage: (usage) => void recordUse({ id: campaign.instagramAccountId, workspaceId: campaign.workspaceId }, "comment", comment.commentId, usage),
     },
     redisSmartStore
   );

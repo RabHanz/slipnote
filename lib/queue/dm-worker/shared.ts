@@ -57,16 +57,17 @@ export async function knownName(automationId: string, igsid: string): Promise<st
 export type PostInfo = { caption: string; permalink: string; timestamp: string };
 const UNKNOWN_POST: PostInfo = { caption: "", permalink: "", timestamp: "" };
 
-// Captions and permalinks change rarely: one read per post per worker process is enough.
-const posts = new Map<string, PostInfo>();
+// Captions and permalinks change rarely: one read per post an hour is enough, and an edited caption is seen within it.
+const POST_INFO_MS = 3600_000;
+const posts = new Map<string, { info: PostInfo; at: number }>();
 
 /** A post's caption, permalink and time; blank (and not cached, so read again next time) when Meta does not answer. */
 export async function postInfo(accessToken: string, mediaId: string): Promise<PostInfo> {
   const cached = posts.get(mediaId);
-  if (cached) return cached;
+  if (cached && Date.now() - cached.at < POST_INFO_MS) return cached.info;
   const info = await getMediaInfo(accessToken, mediaId).catch(() => null);
-  if (!info) return { ...UNKNOWN_POST };
-  posts.set(mediaId, info);
+  if (!info) return cached?.info ?? { ...UNKNOWN_POST };
+  posts.set(mediaId, { info, at: Date.now() });
   return info;
 }
 

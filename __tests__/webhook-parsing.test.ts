@@ -110,6 +110,11 @@ describe("parseCommentEvents: field fallbacks", () => {
     expect(boosted[0]).toMatchObject({ mediaId: "ad1", originalMediaId: "post1" });
   });
 
+  it("keeps the comment a reply answers", () => {
+    expect(parseCommentEvents(change({ id: "c2", parent_id: "c1", media_id: "m1", from: { id: THEM } }))[0].parentId).toBe("c1");
+    expect(parseCommentEvents(change({ id: "c1", media_id: "m1", from: { id: THEM } }))[0]).not.toHaveProperty("parentId");
+  });
+
   it("drops a comment missing its id, media, commenter or account", () => {
     expect(parseCommentEvents(change({ media: { id: "m" }, from: { id: THEM } }))).toEqual([]);
     expect(parseCommentEvents(change({ id: "c", from: { id: THEM } }))).toEqual([]);

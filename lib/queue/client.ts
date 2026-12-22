@@ -50,6 +50,8 @@ export interface ProcessCommentJob {
   mediaId: string;
   /** On an ad's comment: the organic post the ad was made from, which is what campaigns are bound to. */
   originalMediaId?: string;
+  /** On a reply inside a thread: the comment it answers. */
+  parentId?: string;
   requeueAttempt?: number;
   /** Which path found the comment; kept in the shared dedup store so the sweep can tell them apart. */
   source?: CommentSource;

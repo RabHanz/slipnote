@@ -115,3 +115,58 @@ describe("smart reply decision", () => {
     expect(second).toMatchObject({ source: "cache", sendResource: true, publicReply: null });
   });
 });
+
+/*
+ * The cache key once kept only letters and digits and left the post out, so
+ * every emoji-only comment shared one answer for a week, on every post.
+ */
+describe("what may share a cached answer", () => {
+  const engagement = { keywords: [] as string[], mediaId: "post_1" };
+  const chat = (publicReply: string) => answer({ category: "chat", publicReply, dmOpener: null });
+
+  it("reads each emoji-only comment on its own: a heart is not a crying or an angry face", async () => {
+    const store = memoryStore();
+    const model = chat("Right back at you.");
+    for (const text of ["❤️", "😭", "😡"]) await decideSmartReply(input(text, engagement), store, model);
+    expect(model).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not let an insult made of emoji drop the hearts after it", async () => {
+    const store = memoryStore();
+    await decideSmartReply(input("🖕", engagement), store, answer({ category: "abusive", publicReply: null, dmOpener: null }));
+    const heart = await decideSmartReply(input("❤️", engagement), store, chat("Right back at you."));
+    expect(heart).toMatchObject({ category: "chat", ignore: false, publicReply: "Right back at you." });
+  });
+
+  it("reads the same words again on another post", async () => {
+    const store = memoryStore();
+    const model = answer({ category: "keyword_in_sentence", publicReply: "Sent, enjoy!", dmOpener: "Here it is." });
+    await decideSmartReply(input("guide please my friend", { mediaId: "post_1" }), store, model);
+    await decideSmartReply(input("guide please my friend", { mediaId: "post_2" }), store, model);
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers the second person who leaves the same heart, instead of going quiet", async () => {
+    const store = memoryStore();
+    await decideSmartReply(input("❤️", engagement), store, chat("Right back at you."));
+    const second = await decideSmartReply(input("❤️", engagement), store, chat("That means a lot."));
+    expect(second).toMatchObject({ ignore: false, publicReply: "That means a lot." });
+  });
+
+  it("never says something is in their DMs when nothing goes out", async () => {
+    for (const line of ["Just sent it to your DMs, enjoy.", "Check your DMs!", "Sent! It should be waiting for you."]) {
+      const d = await decideSmartReply(input("where do i get the printable", engagement), memoryStore(), answer({ category: "keyword_in_sentence", publicReply: line, dmOpener: null }));
+      expect(d).toMatchObject({ sendResource: false, publicReply: null });
+    }
+    const invited = await decideSmartReply(input("how much is it", engagement), memoryStore(), answer({ category: "question", publicReply: "Send us a DM and we'll help.", dmOpener: null }));
+    expect(invited.publicReply).toBe("Send us a DM and we'll help.");
+    const goes = await decideSmartReply(input("can I get the guide please"), memoryStore(), answer({ category: "keyword_in_sentence", publicReply: "It's in your DMs.", dmOpener: null }));
+    expect(goes).toMatchObject({ sendResource: true, publicReply: "It's in your DMs." });
+  });
+
+  it("may point at the bio only for someone who asks where to find it", async () => {
+    const say = answer({ category: "question", publicReply: "It's free through the link in bio.", dmOpener: null });
+    expect((await decideSmartReply(input("where do i get the printable", engagement), memoryStore(), say)).publicReply).toContain("link in bio");
+    expect((await decideSmartReply(input("so cute", engagement), memoryStore(), say)).publicReply).toBeNull();
+  });
+});

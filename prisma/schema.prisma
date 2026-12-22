@@ -274,6 +274,8 @@ model InstagramAccount {
   linkClicks        LinkClick[]
   broadcasts        Broadcast[]
   knowledgeSources  KnowledgeSource[]
+  postBriefs        PostBrief[]
+  modelUses         ModelUse[]
   skills            AccountSkill[]
   tools             AccountTool[]
 
@@ -1345,4 +1347,64 @@ model AccountTool {
   account InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, name])
+}
+
+/// What one post is about, read once from its pictures or video, its sound and
+/// its caption (lib/posts/brief.ts), so replies answer the post and not only
+/// the comment. "read" is the model's reading; "corrected" holds only the
+/// fields the owner changed: they win over "read" and survive every new
+/// reading. A row that failed keeps its last good reading and is tried again.
+model PostBrief {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  mediaId            String
+  permalink          String?
+  /// image | carousel | video
+  kind               String    @default("image")
+  caption            String    @default("")
+  postedAt           DateTime?
+  /// pending | ok | error
+  status             String    @default("pending")
+  /// What was looked at, in words: "3 of 3 slides", "the video with its sound", "the cover and the caption".
+  coverage           String?
+  read               Json?
+  corrected          Json      @default("{}")
+  /// Who corrected it last (SDTS V5 29.4).
+  correctedBy        Json?
+  correctedAt        DateTime?
+  /// The caption the reading was made from: another caption means read again.
+  captionHash        String?
+  version            Int       @default(0)
+  lastError          String?
+  attempts           Int       @default(0)
+  /// When a reading last started; cleared when one succeeds. Keeps two from running at once and spaces out retries.
+  claimedAt          DateTime?
+  readAt             DateTime?
+  createdAt          DateTime  @default(now())
+
+  account InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, mediaId])
+}
+
+/// Tokens one model call used, one row per call: what a brief and a reply cost.
+/// purpose: brief | comment | public_reply | dm; ref is the post, comment or person.
+/// estimated: the provider gave no count, so it is about four characters a token.
+model ModelUse {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  purpose            String
+  ref                String?
+  provider           String
+  model              String
+  inputTokens        Int
+  outputTokens       Int
+  estimated          Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  account InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([instagramAccountId, createdAt])
 }

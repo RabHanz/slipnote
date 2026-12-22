@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db/client";
 import { getUserMedia } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { fetchPublic } from "@/lib/net/public-url";
+import { mergeBrief, postPassage } from "@/lib/posts/brief";
 import { pdfToText } from "@/lib/smart/llm";
 import { postSections } from "@/lib/smart/dm-answer";
 import { publishEvent } from "@/lib/webhooks";
@@ -93,7 +94,12 @@ async function readPosts(source: KnowledgeSource): Promise<Read> {
   const account = await prisma.instagramAccount.findUnique({ where: { id: source.instagramAccountId }, select: { instagramId: true, accessToken: true } });
   if (!account?.accessToken) throw new Error("The account is not connected");
   const media = await getUserMedia(decryptToken(account.accessToken), 25, account.instagramId);
-  const sections = postSections(media);
+  const briefs = await prisma.postBrief.findMany({
+    where: { instagramAccountId: source.instagramAccountId, mediaId: { in: media.map((m) => m.id) } },
+    select: { mediaId: true, read: true, corrected: true },
+  });
+  const briefOf = new Map(briefs.map((b) => [b.mediaId, mergeBrief(b.read, b.corrected)]));
+  const sections = postSections(media.map((m) => ({ ...m, caption: postPassage(m.caption ?? "", briefOf.get(m.id) ?? null) })));
   const hashInput = JSON.stringify(sections);
   if (source.contentHash && sha256(hashInput) === source.contentHash) return { unchanged: true };
   return { unchanged: false, text: hashInput, hashInput, chunks: sections, pages: [], etag: null, lastModified: null };

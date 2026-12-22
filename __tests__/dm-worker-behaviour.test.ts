@@ -24,6 +24,7 @@ const m = vi.hoisted(() => {
       getUserFollowStatus: fn(),
       sendCommentReply: fn(),
       getMediaInfo: fn(),
+      getCommentThread: fn(),
       sendDirectMessage: fn(),
       sendDirectMessageWithButton: fn(),
       sendDirectMessageWithLinkButton: fn(),
@@ -730,7 +731,9 @@ describe("comment: the public reply leg", () => {
     expect(m.writePublicReply).toHaveBeenCalledWith({
       username: "sam",
       commentText: "send the GUIDE please",
-      postTopic: "a post",
+      post: { caption: "a post" },
+      thread: null,
+      onUsage: expect.any(Function),
       brandVoice: null,
       accountName: "brand",
       personBrief: "brief",
@@ -908,6 +911,27 @@ describe("comment: what the one private reply carries", () => {
 describe("comment: smart replies", () => {
   const smart = (over: Record<string, unknown> = {}) => campaign({ smartRepliesEnabled: true, smartResourceDescription: "the guide", ...over });
 
+  it("gives the model the thread a reply sits in, and the post an ad was made from", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart()]);
+    m.meta.getCommentThread.mockResolvedValue([
+      { fromId: "u9", username: "ana", text: "Is this real?" },
+      { fromId: "ig_1", username: "brand", text: "It is." },
+    ]);
+    await run(commentJob({ parentId: "cm_0", mediaId: "ad_1", originalMediaId: "media_real" }));
+    expect(m.meta.getCommentThread).toHaveBeenCalledWith("plain_enc", "cm_0", "cm_1");
+    expect(m.decideSmartReply.mock.calls[0][0]).toMatchObject({
+      mediaId: "media_real",
+      thread: [{ from: "ana", text: "Is this real?" }, { from: "us", text: "It is." }],
+    });
+  });
+
+  it("answers without the thread when Instagram does not return it", async () => {
+    m.prisma.automation.findMany.mockResolvedValue([smart()]);
+    m.meta.getCommentThread.mockRejectedValue(new Error("gone"));
+    await run(commentJob({ parentId: "cm_0" }));
+    expect(m.decideSmartReply.mock.calls[0][0]).toMatchObject({ post: { caption: "a post" }, thread: null });
+  });
+
   it("asks the model with the campaign, the account and the person, and stores its decision", async () => {
     m.prisma.automation.findMany.mockResolvedValue([smart()]);
     m.prisma.smartReply.findMany.mockResolvedValue([{ publicReply: "Earlier" }]);
@@ -925,6 +949,10 @@ describe("comment: smart replies", () => {
     expect(m.decideSmartReply).toHaveBeenCalledWith(
       {
         commentText: "send the GUIDE please",
+        mediaId: expect.stringMatching(/^media_/),
+        post: { caption: "a post" },
+        thread: null,
+        onUsage: expect.any(Function),
         commenterName: "sam",
         keywords: ["GUIDE"],
         igUserId: "ig_1",
@@ -1714,6 +1742,8 @@ describe("message: when no campaign answers", () => {
       knowledge: "k",
       recent: ["earlier", ""],
       context: { used: { events: ["e1"], memory: [] }, dropped: 0 },
+      post: null,
+      onUsage: expect.any(Function),
       style: "partial",
     });
     expect(m.prisma.operationalEvent.create).toHaveBeenCalledWith({

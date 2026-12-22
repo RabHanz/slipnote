@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AccountSelect from "@/components/account-select";
 import FollowerChart from "@/components/follower-chart";
 import { InstallCard } from "@/components/pwa";
@@ -124,7 +125,7 @@ export function OverviewView({ data, accountId, count, onAccountChange, onCountC
       {/* Account-level, so it ignores the post range. */}
       <FollowerChart data={data.followerHistory} followers={followers} />
 
-      <PostsTable posts={posts} />
+      <PostsTable posts={posts} accountId={data.account.id} />
     </div>
   );
 }
@@ -145,7 +146,7 @@ function InsightsPermissionNotice() {
   );
 }
 
-function PostsTable({ posts }: { posts: OverviewResponse["posts"] }) {
+function PostsTable({ posts, accountId }: { posts: OverviewResponse["posts"]; accountId: string }) {
   return (
     <div className="panel rounded p-4 sm:p-6">
       <h2 className="label-mono !text-foreground mb-4">Posts</h2>
@@ -184,6 +185,9 @@ function PostsTable({ posts }: { posts: OverviewResponse["posts"] }) {
                       ) : (
                         <span className="text-foreground truncate block">{title}</span>
                       )}
+                      <Link href={`/posts/${post.id}?account=${accountId}`} className="text-xs text-muted hover:text-accent hover:underline">
+                        What replies know about it
+                      </Link>
                     </td>
                     {METRICS.map(({ key }) => (
                       <td key={key} className="py-3 px-3 text-right text-muted">

@@ -64,6 +64,7 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
       "live": true,
       "mediaId": "m1",
       "originalMediaId": "m0",
+      "parentId": undefined,
       "source": "WEBHOOK",
     },
     {
@@ -82,6 +83,7 @@ exports[`webhook delivery (POST) > queues every kind of event and marks the deli
       "live": undefined,
       "mediaId": "m2",
       "originalMediaId": undefined,
+      "parentId": undefined,
       "source": "WEBHOOK",
     },
     {

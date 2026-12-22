@@ -8,6 +8,7 @@ import { agentCapabilities } from "./defs/agents";
 import { notificationCapabilities } from "./defs/notifications";
 import { peopleCapabilities } from "./defs/people";
 import { knowledgeCapabilities } from "./defs/knowledge";
+import { postCapabilities } from "./defs/posts";
 
 let all: Capability[] | null = null;
 
@@ -23,6 +24,7 @@ export function capabilities(): Capability[] {
     ...notificationCapabilities,
     ...peopleCapabilities,
     ...knowledgeCapabilities,
+    ...postCapabilities,
   ] as Capability[];
   return all;
 }

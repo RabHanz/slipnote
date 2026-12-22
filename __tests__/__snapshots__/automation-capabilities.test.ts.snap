@@ -130,6 +130,9 @@ exports[`campaign capabilities > keep every name, tool, description, scope, rout
                   "minLength": 1,
                   "type": "string",
                 },
+                "not": {
+                  "type": "boolean",
+                },
                 "type": {
                   "enum": [
                     "tag",
@@ -955,6 +958,9 @@ exports[`campaign capabilities > keep every name, tool, description, scope, rout
                   "maxLength": 50,
                   "minLength": 1,
                   "type": "string",
+                },
+                "not": {
+                  "type": "boolean",
                 },
                 "type": {
                   "enum": [

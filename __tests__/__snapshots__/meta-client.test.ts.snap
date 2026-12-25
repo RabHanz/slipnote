@@ -700,7 +700,7 @@ exports[`reads > puts every read on the wire exactly as before 2`] = `
     "path": "/v99.0/ig1/conversations",
     "query": {
       "access_token": "tok",
-      "fields": "participants,updated_time,messages.limit(1){message,from,created_time}",
+      "fields": "participants,updated_time,messages.limit(1){id,created_time,from,to,message,attachments,shares{id,name,description,type,url},story,reactions}",
       "limit": "50",
       "platform": "instagram",
     },
@@ -713,7 +713,7 @@ exports[`reads > puts every read on the wire exactly as before 2`] = `
     "path": "/v99.0/ig1/conversations",
     "query": {
       "access_token": "tok",
-      "fields": "participants,updated_time,messages.limit(1){message,from,created_time}",
+      "fields": "participants,updated_time,messages.limit(1){id,created_time,from,to,message,attachments,shares{id,name,description,type,url},story,reactions}",
       "limit": "50",
       "platform": "instagram",
     },
@@ -726,7 +726,7 @@ exports[`reads > puts every read on the wire exactly as before 2`] = `
     "path": "/v99.0/k1",
     "query": {
       "access_token": "tok",
-      "fields": "messages{id,created_time,from,to,message}",
+      "fields": "messages{id,created_time,from,to,message,attachments,shares{id,name,description,type,url},story,reactions}",
     },
   },
   {
@@ -737,7 +737,7 @@ exports[`reads > puts every read on the wire exactly as before 2`] = `
     "path": "/v99.0/k1",
     "query": {
       "access_token": "tok",
-      "fields": "messages{id,created_time,from,to,message}",
+      "fields": "messages{id,created_time,from,to,message,attachments,shares{id,name,description,type,url},story,reactions}",
     },
   },
   {

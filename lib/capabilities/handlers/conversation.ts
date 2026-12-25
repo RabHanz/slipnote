@@ -2,6 +2,8 @@ import { json, type CapabilityContext, type Input } from "@/lib/capabilities/cor
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { getConversationMessages, MetaApiError } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import type { MessageContent } from "@/lib/messaging/content";
+import { describeMessages } from "@/lib/messaging/recorded";
 import { windowFromMessages, type WindowState } from "@/lib/messaging/window";
 import { prisma } from "@/lib/db/client";
 import { assignContact, setAutomationPaused } from "@/lib/contacts";
@@ -9,6 +11,10 @@ import { assignContact, setAutomationPaused } from "@/lib/contacts";
 export interface ThreadMessage {
   id: string;
   text: string;
+  /** What it holds besides words; always there when `text` is empty. */
+  content?: MessageContent;
+  /** An emoji somebody put on it. */
+  reaction?: string;
   fromMe: boolean;
   fromUsername: string | null;
   createdTime: string | null;
@@ -56,10 +62,11 @@ export async function GET(ctx: CapabilityContext, input: Input) {
   try {
     const raw = await getConversationMessages(decryptToken(account.accessToken), input.id);
     // Meta answers newest first.
+    const said = await describeMessages(account.instagramId, raw);
     const messages: ThreadMessage[] = raw
-      .map((m) => ({
+      .map((m, i) => ({
         id: m.id,
-        text: m.message ?? "",
+        ...said[i],
         fromMe: m.from?.id === account.instagramId,
         fromUsername: m.from?.username ?? null,
         createdTime: m.created_time ?? null,

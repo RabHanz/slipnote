@@ -209,7 +209,7 @@ function AccountMenu({
     <div ref={ref} className="relative flex shrink-0 items-center gap-3">
       {!handle && (
         <a
-          href="/api/instagram/connect"
+          href="/settings"
           className="whitespace-nowrap rounded bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover"
         >
           <span className="sm:hidden">Connect</span>

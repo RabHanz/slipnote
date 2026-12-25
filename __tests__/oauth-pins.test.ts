@@ -82,7 +82,7 @@ describe("authorization URL", () => {
     vi.stubEnv("META_CONFIG_ID", "cfg");
     vi.stubEnv("META_GRAPH_API_VERSION", "v99.0");
     expect(getAuthorizationUrl("https://a.test/cb", "st")).toBe(
-      "https://www.facebook.com/v99.0/dialog/oauth?client_id=app1&config_id=cfg&redirect_uri=https%3A%2F%2Fa.test%2Fcb&response_type=code&override_default_response_type=true&state=st"
+      "https://www.facebook.com/v99.0/dialog/oauth?client_id=app1&config_id=cfg&redirect_uri=https%3A%2F%2Fa.test%2Fcb&response_type=code&override_default_response_type=true&prompt=login&state=st"
     );
   });
 });

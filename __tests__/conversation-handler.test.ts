@@ -9,6 +9,7 @@ const { m, MetaApiError } = vi.hoisted(() => {
       account: null as unknown,
       messages: [] as unknown,
       contact: null as unknown,
+      hooks: [] as unknown,
       assigned: null as unknown,
     },
   };
@@ -27,7 +28,7 @@ vi.mock("@/lib/messaging/window", () => ({
   windowFromMessages: (msgs: Array<{ id: string }>) => ({ seen: msgs.map((x) => x.id).join(",") }),
 }));
 vi.mock("@/lib/db/client", () => ({
-  prisma: { contact: { findUnique: async (q: unknown) => (m.log.push(["contact", q]), answer(m.contact)) } },
+  prisma: { $queryRaw: async () => m.hooks, contact: { findUnique: async (q: unknown) => (m.log.push(["contact", q]), answer(m.contact)) } },
 }));
 vi.mock("@/lib/contacts", () => ({
   assignContact: async (...a: unknown[]) => (m.log.push(["assign", ...a]), m.assigned),
@@ -42,6 +43,7 @@ const ctx = { workspaceId: "ws1" } as unknown as CapabilityContext;
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   m.log = [];
+  m.hooks = [];
   m.account = { id: "acc1", instagramId: "ig_me", accessToken: "enc" };
   m.contact = { automationPaused: true, assignedToUserId: "u2" };
   m.assigned = { id: "c1", assignedToUserId: "u2" };
@@ -63,7 +65,7 @@ describe("conversation GET", () => {
         data: {
           messages: [
             { id: "m1", text: "hello", fromMe: false, fromUsername: null, createdTime: null },
-            { id: "m2", text: "", fromMe: false, fromUsername: null, createdTime: null },
+            { id: "m2", text: "", content: { kind: "unavailable" }, fromMe: false, fromUsername: null, createdTime: null },
             { id: "m3", text: "hi back", fromMe: true, fromUsername: "me", createdTime: "t3" },
           ],
           window: { seen: "m1,m2,m3" },
@@ -81,6 +83,16 @@ describe("conversation GET", () => {
         select: { automationPaused: true, assignedToUserId: true },
       }],
     ]);
+  });
+
+  it("says what a message without words holds", async () => {
+    m.messages = [
+      { id: "m2", from: { id: "ig_them" }, created_time: "2026-12-14T10:00:00Z" },
+      { id: "m1", from: { id: "ig_them" }, attachments: { data: [{ image_data: { url: "https://cdn.example.test/p.jpg" } }] } },
+    ];
+    m.hooks = [{ mid: "m2", message: { mid: "m2", attachments: [{ type: "ig_reel", payload: { title: "Three fixes" } }] }, reaction: null }];
+    const { body } = (await GET(ctx, { id: "conv1" })) as { body: { data: { messages: { content?: { kind: string } }[] } } };
+    expect(body.data.messages.map((x) => x.content?.kind)).toEqual(["photo", "reel"]);
   });
 
   it("skips the contact lookup without a contactId, and defaults when none is stored", async () => {

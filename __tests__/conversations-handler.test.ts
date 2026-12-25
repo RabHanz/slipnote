@@ -24,6 +24,7 @@ vi.mock("@/lib/meta/client", () => ({
   plainMetaError: (e: unknown, fallback: string) => `${fallback} (${(e as Error).message})`,
 }));
 
+vi.mock("@/lib/db/client", () => ({ prisma: { $queryRaw: async () => [] } }));
 vi.mock("@/lib/spine/record", () => ({ recordEvent: async (e: Record<string, unknown>) => (m.log.push(["record", e.key, e.actor, (e.data as { text: string }).text]), null) }));
 
 import { GET, POST } from "../lib/capabilities/handlers/conversations";
@@ -77,7 +78,7 @@ describe("conversations.list", () => {
               id: "c2",
               contact: { id: "ig_me", username: null },
               updatedTime: null,
-              lastMessage: { text: "", fromMe: false, createdTime: null },
+              lastMessage: { text: "Instagram doesn't show this message here", fromMe: false, createdTime: null },
             },
             { id: "c3", contact: { id: "", username: null }, updatedTime: null, lastMessage: null },
           ],

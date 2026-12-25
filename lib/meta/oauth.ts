@@ -73,12 +73,15 @@ export function getAuthorizationUrl(redirectUri: string, state: string): string 
 
   if (configId) {
     // The configuration carries the permissions and assets, so there is no scope.
+    // prompt=login: without it a browser signed in to Facebook goes straight on as
+    // that Facebook account, and the choice "Log in with Instagram" never shows.
     const query = new URLSearchParams({
       client_id: appId,
       config_id: configId,
       redirect_uri: redirectUri,
       response_type: "code",
       override_default_response_type: "true",
+      prompt: "login",
       state,
     });
     return `https://www.facebook.com/${getMetaGraphApiVersion()}/dialog/oauth?${query}`;

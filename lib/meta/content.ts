@@ -45,6 +45,11 @@ export interface InstagramMessage {
   message?: string;
   from?: InstagramParticipant;
   to?: { data: InstagramParticipant[] };
+  /** The rest only when Instagram gives it: lib/messaging/content.ts reads their many shapes. */
+  attachments?: unknown;
+  shares?: unknown;
+  story?: unknown;
+  reactions?: { data?: { reaction?: string; emoji?: string }[] };
 }
 
 export interface InstagramConversation {
@@ -187,25 +192,59 @@ export async function getCommentThread(accessToken: string, parentId: string, co
 // --- Direct messages -----------------------------------------------------
 
 /**
+ * What to ask of each message, the fullest list first. Meta documents all of
+ * these (Message reference, read 25 Dec 2026) but refuses the whole request
+ * over one field an account or login mode does not have, and a thread without
+ * pictures is better than none.
+ */
+const MESSAGE_FIELDS = [
+  "id,created_time,from,to,message,attachments,shares{id,name,description,type,url},story,reactions",
+  "id,created_time,from,to,message,attachments",
+  "id,created_time,from,to,message",
+];
+/** The first list Meta has not refused, so a refusal costs one request per process and not one per poll. */
+let accepted = 0;
+
+async function withMessageFields<T>(read: (fields: string) => Promise<T>): Promise<T> {
+  for (let i = accepted; ; i++) {
+    try {
+      const answer = await read(MESSAGE_FIELDS[i]);
+      if (i > accepted) {
+        accepted = i;
+        console.warn(`[Instagram] Messages are read with fewer fields: ${MESSAGE_FIELDS[i]}`);
+      }
+      return answer;
+    } catch (error) {
+      // Only "no such field or permission" is worth a shorter list.
+      if (!(error instanceof PermissionError) || i === MESSAGE_FIELDS.length - 1) throw error;
+    }
+  }
+}
+
+/**
  * The account's DM threads, newest first, each with its participants and a
  * one-message preview. `igUserId` is the professional account id (the one
  * messages are sent from and webhooks arrive for).
  */
 export async function getConversations(accessToken: string, igUserId: string): Promise<InstagramConversation[]> {
-  const url = graphUrl(`${igUserId}/conversations`, {
-    platform: "instagram",
-    fields: "participants,updated_time,messages.limit(1){message,from,created_time}",
-    limit: "50",
-    access_token: accessToken,
+  return withMessageFields(async (fields) => {
+    const url = graphUrl(`${igUserId}/conversations`, {
+      platform: "instagram",
+      fields: `participants,updated_time,messages.limit(1){${fields}}`,
+      limit: "50",
+      access_token: accessToken,
+    });
+    return (await graphRequest<{ data?: InstagramConversation[] }>(url)).data ?? [];
   });
-  return (await graphRequest<{ data?: InstagramConversation[] }>(url)).data ?? [];
 }
 
-/** A thread's messages with their text. Meta gives full details for the 20 newest only, newest first. */
+/** A thread's messages with what they say and hold. Meta gives full details for the 20 newest only, newest first. */
 export async function getConversationMessages(accessToken: string, conversationId: string): Promise<InstagramMessage[]> {
-  const url = graphUrl(conversationId, { fields: "messages{id,created_time,from,to,message}", access_token: accessToken });
-  const thread = await graphRequest<{ messages?: { data: InstagramMessage[] } }>(url);
-  return thread.messages?.data ?? [];
+  return withMessageFields(async (fields) => {
+    const url = graphUrl(conversationId, { fields: `messages{${fields}}`, access_token: accessToken });
+    const thread = await graphRequest<{ messages?: { data: InstagramMessage[] } }>(url);
+    return thread.messages?.data ?? [];
+  });
 }
 
 // --- Followers -----------------------------------------------------------

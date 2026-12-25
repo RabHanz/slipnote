@@ -1,5 +1,5 @@
 import type { ConversationListItem } from "@/lib/capabilities/handlers/conversations";
-import { dayHeading, shortTime } from "./when";
+import { clockTime, dayHeading } from "./when";
 
 interface ConversationListProps {
   conversations: ConversationListItem[];
@@ -63,12 +63,12 @@ function ConversationRow({
     >
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate font-display text-xl leading-tight">@{contact.username ?? "unknown"}</span>
-        <span className="shrink-0 font-mono text-[11px] opacity-60">{shortTime(updatedTime)}</span>
+        <span className="shrink-0 font-mono text-[11px] opacity-60">{clockTime(updatedTime)}</span>
       </div>
       {lastMessage && (
         <p className="mt-0.5 truncate text-sm opacity-70">
           {lastMessage.fromMe ? "You: " : ""}
-          {lastMessage.text || "(no text)"}
+          {lastMessage.text}
         </p>
       )}
     </button>

@@ -171,6 +171,11 @@ No trailing slash. If this is missing or wrong, connecting an account fails with
 
 You do not need the "Embed URL" that Meta shows here. Slipnote builds its own login URL. Users connect by opening your app, going to Settings, and clicking Connect Instagram.
 
+Which screen opens depends on `META_CONFIG_ID`:
+
+- Without it, Instagram's own consent screen opens (Instagram Login).
+- With it, Meta's shared login screen opens (Unified Login) and offers two choices, Facebook and Instagram. Choose **Log in with Instagram**. Slipnote sends `prompt=login`, so both choices show even in a browser that is signed in to Facebook. Someone who goes on as a Facebook account with no role on your app sees "Feature Unavailable. Facebook Login is currently unavailable for this app" instead: go back and choose Instagram. Register the redirect address above in the app's Facebook Login for Business settings too.
+
 ### Step 8: Configure the webhook
 
 Still in the Instagram product, find the Configure webhooks step.
@@ -227,7 +232,7 @@ Meta's `/me` returns two IDs. The `id` field is app-scoped. The `user_id` field 
 ## Test it end to end
 
 1. Make sure the account is a tester and has accepted the invite (Step 6), and the app is published (Step 9).
-2. Connect it in the app: Settings, Connect Instagram. You should reach Instagram's consent screen, not the "Insufficient Developer Role" error.
+2. Connect it in the app: Settings, Connect Instagram. With `META_CONFIG_ID` set, choose Log in with Instagram on Meta's screen first. You should reach Instagram's consent screen, not the "Insufficient Developer Role" error.
 3. Create a campaign on one of your posts with a keyword like `TEST`.
 4. From a different Instagram account, comment `TEST` on that post. It must be a different account, because Slipnote ignores your own comments on purpose.
 5. Watch for the DM. If nothing arrives, check the DM Logs page and `/api/health`.

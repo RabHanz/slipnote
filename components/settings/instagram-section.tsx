@@ -50,10 +50,11 @@ export default function InstagramSection({ settings }: { settings: Settings }) {
         </div>
       </div>
 
-      <div className="mt-6 pt-4 border-t border-border flex gap-3">
+      <div className="mt-6 pt-4 border-t border-border">
+        <p className="mb-3 text-sm text-foreground">On the next screen choose Log in with Instagram.</p>
         <a
           href="/api/instagram/connect"
-          className="px-4 py-2 rounded text-sm font-medium transition-colors bg-accent text-white hover:bg-accent-hover"
+          className="inline-block px-4 py-2 rounded text-sm font-medium transition-colors bg-accent text-white hover:bg-accent-hover"
         >
           {count > 0 ? "Connect another account" : "Connect Instagram"}
         </a>
@@ -123,7 +124,7 @@ function BeforeYouConnect() {
           Instagram app open your profile, then Menu, Settings and activity, Account type and tools, Switch to
           professional account, and pick Creator.
         </li>
-        <li>You do not need a Facebook Page. You can log in with Instagram or with Facebook.</li>
+        <li>You do not need a Facebook account or a Facebook Page.</li>
         <li>
           When Meta asks, pick the business and tick every Instagram account you want here. Each one shows up as its
           own account. To add another one later, press the button again and tick it too.

@@ -123,6 +123,34 @@ describe("follow status", () => {
   });
 });
 
+describe("message fields", () => {
+  it("asks for less when Instagram refuses a field, once per process, and lets an expired sign-in through", async () => {
+    vi.resetModules();
+    const fresh = await import("../lib/meta/client");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fields: string[] = [];
+    const answers: unknown[] = [
+      { error: { code: 100, message: "Tried accessing nonexisting field (shares)" } },
+      { messages: { data: [{ id: "a" }] } },
+      { messages: { data: [{ id: "b" }] } },
+      { error: { code: 190, message: "expired" } },
+    ];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      fields.push(new URL(url).searchParams.get("fields") ?? "");
+      return { ok: true, url, status: 200, json: async () => answers.shift() };
+    }) as unknown as typeof fetch;
+    try {
+      expect(await fresh.getConversationMessages("tok", "k")).toEqual([{ id: "a" }]);
+      expect(await fresh.getConversationMessages("tok", "k")).toEqual([{ id: "b" }]);
+      await expect(fresh.getConversationMessages("tok", "k")).rejects.toBeInstanceOf(fresh.TokenExpiredError);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(fields.map((f) => f.includes("shares"))).toEqual([true, false, false, false]);
+  });
+});
+
 describe("reads", () => {
   it("puts every read on the wire exactly as before", async () => {
     const out: Record<string, unknown> = {};

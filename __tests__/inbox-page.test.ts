@@ -76,7 +76,7 @@ const conversations = [
   { id: "c1", contact: { id: "p1", username: "maya" }, updatedTime: "2026-12-14T11:30:00Z", lastMessage: { text: "is it in stock?", fromMe: false, createdTime: "2026-12-14T11:30:00Z" } },
   { id: "c2", contact: { id: "p2", username: null }, updatedTime: "2026-12-13T08:00:00Z", lastMessage: { text: "Sent!", fromMe: true, createdTime: "2026-12-13T08:00:00Z" } },
   { id: "c3", contact: { id: "p3", username: "sam" }, updatedTime: "2026-12-01T09:00:00Z", lastMessage: null },
-  { id: "c4", contact: { id: "p4", username: "lee" }, updatedTime: "2026-12-01T07:00:00Z", lastMessage: { text: "", fromMe: false, createdTime: null } },
+  { id: "c4", contact: { id: "p4", username: "lee" }, updatedTime: "2026-12-01T07:00:00Z", lastMessage: { text: "Sent a photo", fromMe: false, createdTime: null } },
 ];
 const openThread = {
   messages: [
@@ -234,6 +234,29 @@ describe("inbox: a thread", () => {
     expect(page.html).toContain("You can reply for 22 h more.");
     expect(page.one((n) => n.tag === "select", "assignee").props.value).toBe("u2");
     expect(JSON.parse(storage.get("inbox:msgs:c1")!).data).toEqual(openThread.messages);
+  });
+
+  it("shows what a message without words holds, never an empty bubble", async () => {
+    const at = "2026-12-14T10:00:00Z";
+    const them = { text: "", fromMe: false, fromUsername: "maya", createdTime: at };
+    m.answers.thread = ok({
+      ...openThread,
+      messages: [
+        { ...them, id: "1", content: { kind: "reel", title: "Three fixes", url: "https://www.instagram.com/reel/AAA111/" } },
+        { ...them, id: "2", content: { kind: "photo", image: "https://cdn.example.test/p.jpg", url: "https://cdn.example.test/p.jpg" } },
+        { ...them, id: "3", content: { kind: "voice", url: "https://cdn.example.test/v.m4a" } },
+        { ...them, id: "4", fromMe: true, content: { kind: "card", title: "Your link", buttons: ["Open it"] } },
+        { ...them, id: "5", content: { kind: "unavailable" } },
+        { ...them, id: "6", text: "love it", content: { kind: "story_reply" }, reaction: "\u2764" },
+      ],
+    });
+    const page = await render();
+    await page.click(conversationButton(page, "maya"));
+    for (const words of ["Shared a reel", "Three fixes", "Open the reel", "Sent a photo", "Sent a voice message", "Your link", "Open it", "Replied to a story", "love it", "\u2764", "Read it on Instagram"]) {
+      expect(page.html).toContain(words);
+    }
+    expect(page.html).toContain('href="https://ig.me/m/maya"');
+    expect(page.html).toContain('<audio src="https://cdn.example.test/v.m4a"');
   });
 
   it("paints cached messages at once when a thread opens", async () => {

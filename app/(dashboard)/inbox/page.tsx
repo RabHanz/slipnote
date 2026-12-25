@@ -71,7 +71,9 @@ export default function InboxPage() {
       ) : tab === "smart" ? (
         <SmartRepliesPanel accountId={accountId} />
       ) : (
-        <div className="grid h-[calc(100dvh-15rem)] grid-cols-1 overflow-hidden sm:grid-cols-[320px_1fr] sm:gap-8 lg:h-[calc(100dvh-14rem)]">
+        // On a phone the list scrolls with the page and an open thread covers it (thread-pane.tsx).
+        // From sm up both scroll inside a box that ends above the bottom bar, so the reply box always shows.
+        <div className="grid grid-cols-1 sm:h-[calc(100dvh-21rem)] sm:min-h-80 sm:grid-cols-[320px_1fr] sm:gap-8 sm:overflow-hidden lg:h-[calc(100dvh-17.75rem)]">
           <ConversationList
             conversations={list.conversations}
             loading={list.loading}

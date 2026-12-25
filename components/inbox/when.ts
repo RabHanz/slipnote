@@ -5,13 +5,16 @@ function parse(iso: string | null): Date | null {
   return Number.isNaN(at.getTime()) ? null : at;
 }
 
-/** "3:05 PM" for today, "Dec 12" before that; empty when there is no time. */
-export function shortTime(iso: string | null): string {
+/** "3:05 PM", for a row under its day's heading; empty when there is no time. */
+export function clockTime(iso: string | null): string {
+  return parse(iso)?.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) ?? "";
+}
+
+/** "3:05 PM" for today, "Dec 12, 3:05 PM" before that. */
+export function dayAndTime(iso: string | null): string {
   const at = parse(iso);
-  if (!at) return "";
-  return at.toDateString() === new Date().toDateString()
-    ? at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (!at || at.toDateString() === new Date().toDateString()) return clockTime(iso);
+  return `${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${clockTime(iso)}`;
 }
 
 /** "Today", "Yesterday" or "Monday, 1 Dec": the heading for a day in the conversation list. */

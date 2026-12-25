@@ -10,6 +10,8 @@ import { ownerChain } from "@/lib/person/actor";
 import { recordEvent } from "@/lib/spine/record";
 import { getConversationMessages, getConversations, plainMetaError, sendDirectMessage } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
+import { previewLine } from "@/lib/messaging/content";
+import { describeMessages, type DescribedMessage } from "@/lib/messaging/recorded";
 import { windowFromMessages } from "@/lib/messaging/window";
 
 export interface ConversationListItem {
@@ -17,6 +19,7 @@ export interface ConversationListItem {
   /** The other person in the thread ("" and null when Meta names nobody). */
   contact: { id: string; username: string | null };
   updatedTime: string | null;
+  /** `text` is never empty: without words it says what was sent. */
   lastMessage: { text: string; fromMe: boolean; createdTime: string | null } | null;
 }
 
@@ -33,7 +36,7 @@ const WINDOW_CLOSED =
   "The reply window is closed. Instagram lets you reply only within 24 hours of their last message. You can reply as soon as they write again.";
 const RATE_LIMIT_RETRY_SECONDS = 1800;
 
-function toListItem(thread: MetaConversation, ownId: string): ConversationListItem {
+function toListItem(thread: MetaConversation, ownId: string, said?: DescribedMessage): ConversationListItem {
   const people = thread.participants?.data ?? [];
   // A thread lists both sides; with only one, it is shown as is.
   const contact = people.find((p) => p.id !== ownId) ?? people[0];
@@ -43,7 +46,7 @@ function toListItem(thread: MetaConversation, ownId: string): ConversationListIt
     contact: { id: contact?.id ?? "", username: contact?.username ?? null },
     updatedTime: thread.updated_time ?? null,
     lastMessage: last
-      ? { text: last.message ?? "", fromMe: last.from?.id === ownId, createdTime: last.created_time ?? null }
+      ? { text: previewLine(said?.text ?? "", said?.content), fromMe: last.from?.id === ownId, createdTime: last.created_time ?? null }
       : null,
   };
 }
@@ -55,8 +58,12 @@ export async function GET(ctx: CapabilityContext, input: Input) {
 
   try {
     const threads = await getConversations(decryptToken(account.accessToken), account.instagramId);
+    // One look into the stored webhooks for all previews together.
+    const latest = threads.flatMap((t) => t.messages?.data?.[0] ?? []);
+    const described = await describeMessages(account.instagramId, latest);
+    const said = new Map(latest.map((m, i) => [m, described[i]]));
     const data: ConversationsResponse = {
-      conversations: threads.map((t) => toListItem(t, account.instagramId)),
+      conversations: threads.map((t) => toListItem(t, account.instagramId, said.get(t.messages?.data?.[0] as (typeof latest)[number]))),
       account: { id: account.id, username: account.username, instagramId: account.instagramId },
     };
     return json({ success: true, data });

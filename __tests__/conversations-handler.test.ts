@@ -15,6 +15,9 @@ const answer = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise
 vi.mock("@/lib/utils/rate-limiter", () => ({ reserveDMSlot: async (id: string) => (m.log.push(["slot", id]), m.slot) }));
 vi.mock("@/lib/instagram-accounts", () => ({
   getWorkspaceInstagramAccount: async (ws: string, id: string | null) => (m.log.push(["account", ws, id]), m.account),
+  accountToActAs: async (ws: string, id: string | null = null) => (
+    m.log.push(["account", ws, id]), m.account ? { account: m.account } : { account: null, error: "Instagram account not connected." }
+  ),
 }));
 vi.mock("@/lib/meta/oauth", () => ({ decryptToken: (t: string) => `plain(${t})` }));
 vi.mock("@/lib/meta/client", () => ({

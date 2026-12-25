@@ -224,7 +224,7 @@ type OtherTriggers = Pick<CampaignExtras, "liveCommentsEnabled" | "refKey" | "ad
  * the form can be saved. Checked in the order the fields appear on screen.
  */
 export function validateCampaignForm(form: CampaignForm, extras: OtherTriggers): string | null {
-  if (!form.instagramAccountId) return "Connect an Instagram account first.";
+  if (!form.instagramAccountId) return "Choose the Instagram account this keyword is for. If none is listed, connect one in Settings.";
 
   const hasOtherTrigger = extras.liveCommentsEnabled || Boolean(extras.refKey.trim()) || extras.adTriggerEnabled;
   if (form.triggerScope === "specific" && !form.postId && !hasOtherTrigger)

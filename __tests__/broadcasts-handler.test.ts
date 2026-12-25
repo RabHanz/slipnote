@@ -9,7 +9,13 @@ const m = vi.hoisted(() => ({
   sendBroadcast: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({ prisma: { contact: { findMany: m.contacts }, broadcast: { findMany: m.broadcasts, create: m.create } } }));
-vi.mock("@/lib/instagram-accounts", () => ({ getWorkspaceInstagramAccount: m.account }));
+vi.mock("@/lib/instagram-accounts", () => ({
+  getWorkspaceInstagramAccount: m.account,
+  accountToActAs: async (ws: string, id: string) => {
+    const account = await m.account(ws, id);
+    return account ? { account } : { account: null, error: "Instagram account not connected." };
+  },
+}));
 vi.mock("@/lib/broadcast-send", () => ({ sendBroadcast: m.sendBroadcast }));
 vi.mock("@/lib/broadcast", () => ({
   splitAudience: (contacts: Array<{ tags: string[]; automationPaused: boolean }>, tag: string | null) => ({
@@ -69,7 +75,7 @@ describe("broadcasts POST", () => {
     expect(await send({ message: "   " })).toMatchObject({ status: 400, body: { success: false } });
     expect(await send({ scheduledAt: "tomorrow" })).toMatchObject({ status: 400 });
     m.account.mockResolvedValue(null);
-    expect(await send()).toMatchObject({ status: 404, body: { success: false, error: "Account not found" } });
+    expect(await send()).toMatchObject({ status: 400, body: { success: false, error: "Instagram account not connected." } });
     expect(m.create).not.toHaveBeenCalled();
   });
 

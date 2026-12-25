@@ -97,7 +97,7 @@ describe("validateCampaignForm", () => {
 
   it("needs an account before anything else", () => {
     expect(validateCampaignForm(form({ instagramAccountId: "", postId: null, dmMessage: "" }), noExtraTriggers)).toBe(
-      "Connect an Instagram account first."
+      "Choose the Instagram account this keyword is for. If none is listed, connect one in Settings."
     );
   });
 

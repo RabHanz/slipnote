@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { prisma } from "@/lib/db/client";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { accountToActAs } from "@/lib/instagram-accounts";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
 import { canManageWorkspace } from "@/lib/workspace-access";
@@ -50,8 +50,8 @@ export async function POST(ctx: CapabilityContext, input: Input) {
   const parsed = importSchema.safeParse(input);
   if (!parsed.success) return json({ success: false, error: "Invalid import data" }, { status: 400 });
 
-  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, parsed.data.instagramAccountId);
-  if (!account) return json({ success: false, error: "Instagram account not found" }, { status: 400 });
+  const { account, error } = await accountToActAs(ctx.workspaceId, parsed.data.instagramAccountId);
+  if (!account) return json({ success: false, error }, { status: 400 });
 
   const live = await prisma.automation.findMany({
     where: { instagramAccountId: account.id, deletedAt: null },

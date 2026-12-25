@@ -32,7 +32,24 @@ export async function canConnectInstagramAccount({
   return connected > 0 ? { allowed: false, reason: "plan_limit" } : { allowed: true, reason: null };
 }
 
-/** The named account if it is this workspace's; with no id (or "all"), the newest connection. */
+export const NAME_THE_ACCOUNT = "Choose the Instagram account this goes out from. More than one is connected here.";
+
+/**
+ * The account a send or a change is for. Unlike a read it never guesses: with
+ * several accounts connected and none named, the answer is a refusal, because
+ * the wrong guess speaks to people in somebody else's name.
+ */
+export async function accountToActAs(workspaceId: string, instagramAccountId?: string | null) {
+  if (instagramAccountId && instagramAccountId !== "all") {
+    const account = await getWorkspaceInstagramAccount(workspaceId, instagramAccountId);
+    return account ? { account } : { account: null, error: "Instagram account not connected." };
+  }
+  const [only, another] = await prisma.instagramAccount.findMany({ where: { workspaceId }, take: 2 });
+  if (another) return { account: null, error: NAME_THE_ACCOUNT };
+  return only ? { account: only } : { account: null, error: "Instagram account not connected." };
+}
+
+/** For reading. The named account if it is this workspace's; with no id (or "all"), the newest connection. */
 export async function getWorkspaceInstagramAccount(workspaceId: string, instagramAccountId?: string | null) {
   if (instagramAccountId && instagramAccountId !== "all") {
     return prisma.instagramAccount.findFirst({ where: { id: instagramAccountId, workspaceId } });

@@ -48,7 +48,8 @@ export default function BroadcastsPage() {
       .then((p) => {
         const list: AccountOption[] = p.success ? p.data.instagramAccounts ?? [] : [];
         setAccounts(list);
-        if (list[0]) setAccountId(list[0].id);
+        // Between several, the person says whose name it goes out in.
+        if (list.length === 1) setAccountId(list[0].id);
       })
       .catch(() => setAccounts([]));
   }, []);
@@ -64,11 +65,19 @@ export default function BroadcastsPage() {
 
   const reach = tag ? data?.tags.find((t) => t.tag === tag)?.reachable ?? 0 : data?.reachable ?? 0;
 
+  // The numbers and tags on screen belong to the account they were read for.
+  const changeAccount = (id: string) => {
+    setAccountId(id);
+    setTag("");
+    setData(null);
+  };
+
   async function send() {
-    if (!message.trim() || (reach === 0 && !when)) return;
+    if (!accountId || !message.trim() || (reach === 0 && !when)) return;
+    const from = `From @${accounts.find((a) => a.id === accountId)?.username}. `;
     const ask = when
-      ? `Schedule this for ${new Date(when).toLocaleString()}? It goes to whoever is still inside the 24-hour window then.`
-      : `Send this to ${reach} ${reach === 1 ? "person" : "people"} now?`;
+      ? `${from}Schedule this for ${new Date(when).toLocaleString()}? It goes to whoever is still inside the 24-hour window then.`
+      : `${from}Send this to ${reach} ${reach === 1 ? "person" : "people"} now?`;
     if (!window.confirm(ask)) return;
     setBusy(true);
     setNote(null);
@@ -106,6 +115,11 @@ export default function BroadcastsPage() {
         <p className="mt-2 text-sm text-muted">
           Instagram only allows messages inside that window, so nobody else gets it.
         </p>
+        {accounts.length > 1 && (
+          <div className="mt-5">
+            <AccountSelect accounts={accounts} value={accountId} onChange={changeAccount} includeAll={false} label="Goes out from" />
+          </div>
+        )}
 
         <div className="mt-6 border border-foreground bg-surface p-4 shadow-[4px_4px_0_var(--color-foreground)] sm:p-6">
           <label className="label-mono flex flex-wrap items-center gap-2">
@@ -150,10 +164,10 @@ export default function BroadcastsPage() {
             <button
               type="button"
               onClick={() => void send()}
-              disabled={busy || !message.trim() || (reach === 0 && !when)}
+              disabled={busy || !accountId || !message.trim() || (reach === 0 && !when)}
               className="rounded bg-accent px-5 py-2.5 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {busy ? "Sending…" : when ? "Schedule" : `Send to ${reach}`}
+              {busy ? "Sending…" : !accountId ? "Choose an account first" : when ? "Schedule" : reach === 0 ? "Nobody to send to now" : `Send to ${reach}`}
             </button>
           </div>
           {when && (
@@ -167,12 +181,7 @@ export default function BroadcastsPage() {
       </section>
 
       <aside className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="label-mono">Who it reaches</p>
-          {accounts.length > 1 && (
-            <AccountSelect accounts={accounts} value={accountId} onChange={setAccountId} includeAll={false} />
-          )}
-        </div>
+        <p className="label-mono">Who it reaches</p>
         <p className="mt-2 border-b border-foreground pb-4">
           <span className="font-display text-7xl leading-none text-accent">{reach}</span>{" "}
           <span className="text-sm text-muted">

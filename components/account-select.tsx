@@ -16,7 +16,7 @@ export default function AccountSelect({
   label = "Instagram account",
 }: {
   accounts: AccountOption[];
-  /** An account id, or "all". */
+  /** An account id, "all", or "" while none is chosen. */
   value: string;
   onChange: (value: string) => void;
   includeAll?: boolean;
@@ -31,6 +31,11 @@ export default function AccountSelect({
         className="min-w-52 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-accent/40"
       >
         {includeAll && <option value="all">All accounts</option>}
+        {!includeAll && !value && (
+          <option value="" disabled>
+            Choose an account
+          </option>
+        )}
         {accounts.map(({ id, username }) => (
           <option key={id} value={id}>
             @{username}

@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db/client";
 import { canManageWorkspace } from "@/lib/workspace-access";
 import type { z } from "zod";
 import { listCampaigns } from "@/lib/campaigns/list";
+import { accountToActAs } from "@/lib/instagram-accounts";
 import {
   SEQUENCE_TOO_LONG,
   createAutomationSchema,
@@ -61,14 +62,12 @@ export async function POST(ctx: CapabilityContext, input: Input): Promise<Handle
 
   const { workspaceId } = ctx;
   const accountId = chosenAccount(parsed.data.instagramAccountId);
-  const [workspace, account] = await Promise.all([
+  const [workspace, { account, error }] = await Promise.all([
     prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true } }),
-    accountId
-      ? prisma.instagramAccount.findFirst({ where: { id: accountId, workspaceId } })
-      : prisma.instagramAccount.findFirst({ where: { workspaceId }, orderBy: { connectedAt: "desc" } }),
+    accountToActAs(workspaceId, accountId),
   ]);
   if (!workspace) return json({ success: false, error: "Workspace not found" }, { status: 404 });
-  if (!account) return json({ success: false, error: "Connect Instagram before creating campaigns" }, { status: 400 });
+  if (!account) return json({ success: false, error }, { status: 400 });
 
   const automation = await prisma.automation.create({
     data: campaignCreateData(parsed.data, workspaceId, account.id),

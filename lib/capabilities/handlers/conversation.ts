@@ -1,5 +1,5 @@
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { accountToActAs, getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { getConversationMessages, MetaApiError } from "@/lib/meta/client";
 import { decryptToken } from "@/lib/meta/oauth";
 import { windowFromMessages, type WindowState } from "@/lib/messaging/window";
@@ -86,8 +86,8 @@ export async function PATCH(ctx: CapabilityContext, input: Input) {
     return fail("A person and an on/off choice are required.", 400);
   }
 
-  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, body.instagramAccountId ?? null);
-  if (!account) return fail(NOT_CONNECTED, 400);
+  const { account, error } = await accountToActAs(ctx.workspaceId, body.instagramAccountId);
+  if (!account) return fail(error, 400);
 
   // An assignment wins when both are sent.
   if (assigning) {

@@ -16,6 +16,12 @@ vi.mock("@/lib/instagram-accounts", () => ({
     username: "me",
     accessToken: "enc",
   }),
+  accountToActAs: async () => ({ account: {
+    id: "acc_1",
+    instagramId: "ig_me",
+    username: "me",
+    accessToken: "enc",
+  } }),
 }));
 vi.mock("@/lib/meta/oauth", () => ({ decryptToken: () => "token" }));
 vi.mock("@/lib/meta/client", () => ({

@@ -3,16 +3,21 @@
 exports[`diagnostics handler > gathers the queue, worker and recent failures for the workspace > queries 1`] = `
 [
   [
-    "counts",
-    [
-      "waiting",
-      "active",
-      "delayed",
-      "failed",
-    ],
+    "accounts",
+    {
+      "select": {
+        "instagramId": true,
+      },
+      "where": {
+        "workspaceId": "ws1",
+      },
+    },
   ],
   [
     "alerts",
+    [
+      "ig_mine",
+    ],
     10,
   ],
   [
@@ -104,14 +109,7 @@ exports[`diagnostics handler > gathers the queue, worker and recent failures for
       },
       "take": 20,
       "where": {
-        "OR": [
-          {
-            "workspaceId": "ws1",
-          },
-          {
-            "workspaceId": null,
-          },
-        ],
+        "workspaceId": "ws1",
       },
     },
   ],
@@ -129,7 +127,10 @@ exports[`diagnostics handler > gathers the queue, worker and recent failures for
         "operationalEvent rows",
       ],
       "queueCounts": {
-        "waiting": 1,
+        "active": 0,
+        "delayed": 0,
+        "failed": 1,
+        "waiting": 0,
       },
       "tokenRefreshFailures": [
         "operationalEvent rows",

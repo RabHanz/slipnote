@@ -65,8 +65,11 @@ export async function recordWorkerAlert(alert: Omit<WorkerAlert, "createdAt">) {
   await redis.ltrim(ALERTS_KEY, 0, ALERTS_KEPT - 1);
 }
 
-/** The newest alerts first. */
-export async function getWorkerAlerts(limit = 10): Promise<WorkerAlert[]> {
-  const stored = await getRedisConnection().lrange(ALERTS_KEY, 0, Math.max(0, limit - 1));
-  return stored.map((entry) => readJson<WorkerAlert>(entry)).filter((alert): alert is WorkerAlert => Boolean(alert));
+/** The newest alerts about these Instagram accounts (Instagram's own ids). One list serves the whole server, so the caller names whose it may show. */
+export async function getWorkerAlerts(instagramIds: string[], limit = 10): Promise<WorkerAlert[]> {
+  const stored = await getRedisConnection().lrange(ALERTS_KEY, 0, ALERTS_KEPT - 1);
+  return stored
+    .map((entry) => readJson<WorkerAlert>(entry))
+    .filter((alert): alert is WorkerAlert => Boolean(alert?.instagramAccountId && instagramIds.includes(alert.instagramAccountId)))
+    .slice(0, limit);
 }

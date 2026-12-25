@@ -131,10 +131,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         if (!body.success) return;
         const list: AccountOption[] = body.data.instagramAccounts ?? [];
         setAccounts(list);
-        // An account already chosen (edited campaign, import) wins.
+        // An account already chosen (edited campaign, import) wins; between several, the person chooses.
         setForm((f) => ({
           ...f,
-          instagramAccountId: f.instagramAccountId || body.data.selectedInstagramAccountId || list[0]?.id || "",
+          instagramAccountId: f.instagramAccountId || (list.length === 1 ? list[0].id : ""),
         }));
       })
       .catch(() => setAccounts([]));

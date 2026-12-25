@@ -48,21 +48,39 @@ const failedTokenRefreshes = (workspaceId: string) =>
     select: { id: true, message: true, createdAt: true, payload: true },
   });
 
-/** The workspace's events and the instance-wide ones (no workspace). */
+/**
+ * How many of this workspace's jobs are in each state. The queue is one for the
+ * whole server, so each job is asked whose it is.
+ * shortcut: looks at the newest 500 a state; page through if a workspace ever queues more.
+ */
+const JOB_STATES = ["waiting", "active", "delayed", "failed"] as const;
+async function ownJobCounts(instagramIds: string[]) {
+  const counts = await Promise.all(
+    JOB_STATES.map(async (state) => {
+      const jobs = await getDMQueue().getJobs([state], 0, 499);
+      return [state, jobs.filter((job) => job && instagramIds.includes(job.data.instagramAccountId)).length] as const;
+    })
+  );
+  return Object.fromEntries(counts);
+}
+
+/** Only the workspace's own: an event without one names somebody else's job or the server's insides. */
 const recentEvents = (workspaceId: string) =>
   prisma.operationalEvent.findMany({
-    where: { OR: [{ workspaceId }, { workspaceId: null }] },
+    where: { workspaceId },
     orderBy: newestFirst,
     take: LATEST_EVENTS,
     select: { id: true, source: true, level: true, message: true, createdAt: true, resolvedAt: true },
   });
 
 export async function GET({ workspaceId }: CapabilityContext) {
+  const accounts = await prisma.instagramAccount.findMany({ where: { workspaceId }, select: { instagramId: true } });
+  const instagramIds = accounts.map((account) => account.instagramId);
   const [queueCounts, workerHealth, workerAlerts, webhookFailures, dmFailures, tokenRefreshFailures, operationalEvents] =
     await Promise.all([
-      getDMQueue().getJobCounts("waiting", "active", "delayed", "failed"),
+      ownJobCounts(instagramIds),
       getWorkerHealth(),
-      getWorkerAlerts(LATEST),
+      getWorkerAlerts(instagramIds, LATEST),
       failedWebhooks(workspaceId),
       dmProblems(workspaceId),
       failedTokenRefreshes(workspaceId),

@@ -3,7 +3,7 @@ import { json, type CapabilityContext, type Input } from "@/lib/capabilities/cor
 import { splitAudience } from "@/lib/broadcast";
 import { sendBroadcast } from "@/lib/broadcast-send";
 import { prisma } from "@/lib/db/client";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { accountToActAs, getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { attachmentListSchema } from "@/lib/media";
 
 /** A broadcast DMs everyone Instagram still lets the account message (optionally only one tag), now or at a set time. */
@@ -54,8 +54,8 @@ export async function POST(ctx: CapabilityContext, input: Input) {
     return json({ success: false, error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
   }
   const { instagramAccountId, message, attachments, tag } = parsed.data;
-  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, instagramAccountId);
-  if (!account) return json({ success: false, error: "Account not found" }, { status: 404 });
+  const { account, error } = await accountToActAs(ctx.workspaceId, instagramAccountId);
+  if (!account) return json({ success: false, error }, { status: 400 });
 
   const scheduledAt = parsed.data.scheduledAt ? new Date(parsed.data.scheduledAt) : null;
   if (scheduledAt && scheduledAt.getTime() < Date.now() - PAST_GRACE_MS) {

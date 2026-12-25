@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { splitAudience } from "@/lib/broadcast";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { accountToActAs } from "@/lib/instagram-accounts";
 import { CapabilityError, READ, SEND, WRITE, defineCapability, entityById, json, q } from "../core";
 import * as broadcasts from "../handlers/broadcasts";
 import * as contactsExport from "../handlers/contacts-export";
@@ -132,8 +132,8 @@ export const audienceCapabilities = [
     sideEffect: true,
     entity: entityById("broadcast"),
     preview: async (ctx, input) => {
-      const account = await getWorkspaceInstagramAccount(ctx.workspaceId, input.instagramAccountId);
-      if (!account) throw new CapabilityError("not_found", "Account not found");
+      const { account, error } = await accountToActAs(ctx.workspaceId, input.instagramAccountId);
+      if (!account) throw new CapabilityError("invalid_input", error);
       const contacts = await prisma.contact.findMany({
         where: { instagramAccountId: account.id },
         select: { igsid: true, lastInboundAt: true, automationPaused: true, tags: true },

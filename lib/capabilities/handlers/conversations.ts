@@ -5,7 +5,7 @@
  */
 import { json, type CapabilityContext, type Input } from "@/lib/capabilities/core";
 import { reserveDMSlot } from "@/lib/utils/rate-limiter";
-import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
+import { accountToActAs, getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
 import { ownerChain } from "@/lib/person/actor";
 import { recordEvent } from "@/lib/spine/record";
 import { getConversationMessages, getConversations, plainMetaError, sendDirectMessage } from "@/lib/meta/client";
@@ -86,8 +86,8 @@ export async function POST(ctx: CapabilityContext, input: Input) {
     return json({ success: false, error: "A conversation and message are required." }, { status: 400 });
   }
 
-  const account = await getWorkspaceInstagramAccount(ctx.workspaceId, instagramAccountId ?? null);
-  if (!account) return notConnected();
+  const { account, error } = await accountToActAs(ctx.workspaceId, instagramAccountId);
+  if (!account) return json({ success: false, error }, { status: 400 });
 
   try {
     const token = decryptToken(account.accessToken);

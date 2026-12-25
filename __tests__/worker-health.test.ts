@@ -79,20 +79,19 @@ describe("worker heartbeat", () => {
 });
 
 describe("worker alerts", () => {
+  const mine = { level: "error" as const, instagramAccountId: "ig_mine" };
+
   it("keeps the newest 25, newest first", async () => {
-    for (let i = 1; i <= 27; i++) await recordWorkerAlert({ level: "error", message: `m${i}`, jobId: `j${i}` });
+    for (let i = 1; i <= 27; i++) await recordWorkerAlert({ ...mine, message: `m${i}`, jobId: `j${i}` });
     expect(redis.lists.get("alerts:worker:dm")).toHaveLength(25);
     expect(redis.calls.slice(0, 2)).toEqual([["lpush", "alerts:worker:dm"], ["ltrim", "alerts:worker:dm", 0, 24]]);
-    const alerts = await getWorkerAlerts(3);
-    expect(alerts).toEqual([27, 26, 25].map((i) => ({ level: "error", message: `m${i}`, jobId: `j${i}`, createdAt: NOW.toISOString() })));
-    expect(redis.calls.at(-1)).toEqual(["lrange", "alerts:worker:dm", 0, 2]);
+    expect(await getWorkerAlerts(["ig_mine"], 3)).toEqual([27, 26, 25].map((i) => ({ ...mine, message: `m${i}`, jobId: `j${i}`, createdAt: NOW.toISOString() })));
   });
 
-  it("reads ten by default and drops unreadable entries", async () => {
-    redis.lists.set("alerts:worker:dm", ["{bad", JSON.stringify({ level: "warning", message: "ok", createdAt: "x" }), "null"]);
-    expect(await getWorkerAlerts()).toEqual([{ level: "warning", message: "ok", createdAt: "x" }]);
-    expect(redis.calls.at(-1)).toEqual(["lrange", "alerts:worker:dm", 0, 9]);
-    await getWorkerAlerts(0);
-    expect(redis.calls.at(-1)).toEqual(["lrange", "alerts:worker:dm", 0, 0]);
+  it("gives only the alerts of the accounts asked for, and drops unreadable entries", async () => {
+    const own = { ...mine, message: "ok", createdAt: "x" };
+    redis.lists.set("alerts:worker:dm", ["{bad", JSON.stringify({ ...own, instagramAccountId: "ig_other" }), JSON.stringify({ level: "error", message: "whose?" }), JSON.stringify(own), "null"]);
+    expect(await getWorkerAlerts(["ig_mine"])).toEqual([own]);
+    expect(await getWorkerAlerts([])).toEqual([]);
   });
 });

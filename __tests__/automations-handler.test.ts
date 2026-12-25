@@ -14,7 +14,7 @@ const { db, totalsBy, variantResults, slugs } = vi.hoisted(() => {
     db: {
       automation: { findMany: fn(), findFirst: fn(), create: fn(), update: fn() },
       workspace: { findUnique: fn() },
-      instagramAccount: { findFirst: fn() },
+      instagramAccount: { findFirst: fn(), findMany: fn() },
       dmLog: { groupBy: fn() },
       trackedLink: { findFirst: fn(), findMany: fn(), create: fn(), update: fn(), delete: fn() },
     },
@@ -367,6 +367,7 @@ describe("POST (create)", () => {
   function stub(opts: { workspace?: object | null; account?: object | null } = {}) {
     db.workspace.findUnique.mockResolvedValue(opts.workspace === undefined ? { id: "ws_1" } : opts.workspace);
     db.instagramAccount.findFirst.mockResolvedValue(opts.account === undefined ? account : opts.account);
+    db.instagramAccount.findMany.mockResolvedValue(opts.account === null ? [] : [account]);
     db.automation.create.mockImplementation(async (args: { data: object }) => ({ id: "new", ...args.data }));
   }
   // Prisma treats an undefined field as absent, so the pins ignore the difference.
@@ -409,7 +410,7 @@ describe("POST (create)", () => {
     stub({ account: null });
     const res = await POST(owner, base);
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ success: false, error: "Connect Instagram before creating campaigns" });
+    expect(res.body).toEqual({ success: false, error: "Instagram account not connected." });
   });
 
   it("uses the requested account, scoped to the workspace", async () => {
@@ -419,10 +420,14 @@ describe("POST (create)", () => {
     expect(db.workspace.findUnique).toHaveBeenCalledWith({ where: { id: "ws_1" }, select: { id: true } });
   });
 
-  it.each([undefined, "all", null])("falls back to the newest account for %s", async (instagramAccountId) => {
+  it.each([undefined, "all", null])("takes the only account for %s, and refuses to guess between two", async (instagramAccountId) => {
     stub();
-    await POST(owner, { ...base, instagramAccountId });
-    expect(db.instagramAccount.findFirst).toHaveBeenCalledWith({ where: { workspaceId: "ws_1" }, orderBy: { connectedAt: "desc" } });
+    expect((await POST(owner, { ...base, instagramAccountId })).status).toBe(201);
+    db.automation.create.mockClear();
+    db.instagramAccount.findMany.mockResolvedValue([account, { ...account, id: "acc_2" }]);
+    const refused = await POST(owner, { ...base, instagramAccountId });
+    expect(refused).toMatchObject({ status: 400, body: { error: "Choose the Instagram account this goes out from. More than one is connected here." } });
+    expect(db.automation.create).not.toHaveBeenCalled();
   });
 
   it("maps a minimal campaign", async () => {

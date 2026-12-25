@@ -14,6 +14,9 @@ vi.mock("@/lib/db/client", () => ({
 }));
 vi.mock("@/lib/instagram-accounts", () => ({
   getWorkspaceInstagramAccount: async (ws: string, id: string) => (m.log.push(["account", ws, id]), m.account),
+  accountToActAs: async (ws: string, id: string | null = null) => (
+    m.log.push(["account", ws, id]), m.account ? { account: m.account } : { account: null, error: "Instagram account not connected." }
+  ),
 }));
 vi.mock("@/lib/auth", () => ({}));
 vi.mock("@/lib/reports/share", () => ({ generateReportShareSlug: () => `share${++m.slug}` }));
@@ -57,7 +60,7 @@ describe("automations.import", () => {
   it("refuses an account outside the workspace", async () => {
     m.account = null;
     expect(await POST(ctx(), { instagramAccountId: "other", campaigns: [{ postId: "p", keywords: ["k"], dmMessage: "x" }] })).toMatchObject({
-      status: 400, body: { success: false, error: "Instagram account not found" },
+      status: 400, body: { success: false, error: "Instagram account not connected." },
     });
     expect(m.log).toEqual([["account", "ws1", "other"]]);
   });

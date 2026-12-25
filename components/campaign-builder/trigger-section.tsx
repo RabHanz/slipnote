@@ -53,20 +53,24 @@ export function TriggerSection({
       </Radio>
       {form.triggerScope === "specific" && (
         <div className="rounded-lg border border-border p-2">
-          <PostPicker
-            selectedPostId={form.postId}
-            instagramAccountId={form.instagramAccountId}
-            usedPostIds={usedPosts}
-            preselectUrl={sharedPostUrl}
-            onSelect={(postId, postUrl, postThumb, postCaption) =>
-              update({
-                postId,
-                postUrl: postUrl ?? null,
-                postThumb: postThumb ?? null,
-                postCaption: postCaption ?? "",
-              })
-            }
-          />
+          {!form.instagramAccountId ? (
+            <p className="p-2 text-sm text-muted">Choose the Instagram account first, then its posts show here.</p>
+          ) : (
+            <PostPicker
+              selectedPostId={form.postId}
+              instagramAccountId={form.instagramAccountId}
+              usedPostIds={usedPosts}
+              preselectUrl={sharedPostUrl}
+              onSelect={(postId, postUrl, postThumb, postCaption) =>
+                update({
+                  postId,
+                  postUrl: postUrl ?? null,
+                  postThumb: postThumb ?? null,
+                  postCaption: postCaption ?? "",
+                })
+              }
+            />
+          )}
         </div>
       )}
       <Radio checked={form.triggerScope === "any"} onSelect={() => update({ triggerScope: "any" })}>

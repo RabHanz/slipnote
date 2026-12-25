@@ -82,7 +82,7 @@ export default function InboxPage() {
             threadShown={!!thread.active}
             onOpen={thread.open}
           />
-          <ThreadPane thread={thread} team={team} scrollRef={scrollRef} />
+          <ThreadPane thread={thread} from={accounts.find((a) => a.id === accountId)?.username} team={team} scrollRef={scrollRef} />
         </div>
       )}
     </div>

@@ -9,10 +9,13 @@ import { dayAndTime } from "./when";
 /** The open conversation: who it is with, its messages and the reply box. On a phone it fills the screen. */
 export default function ThreadPane({
   thread,
+  from,
   team,
   scrollRef,
 }: {
   thread: Thread;
+  /** The account a reply goes out from. */
+  from?: string;
   team: Teammate[];
   scrollRef: RefObject<HTMLDivElement | null>;
 }) {
@@ -48,7 +51,7 @@ export default function ThreadPane({
               </>
             )}
           </div>
-          <Composer thread={thread} />
+          <Composer thread={thread} from={from} />
         </>
       )}
     </div>
@@ -147,7 +150,7 @@ function WindowNote({ replyWindow }: { replyWindow: WindowState }) {
   );
 }
 
-function Composer({ thread }: { thread: Thread }) {
+function Composer({ thread, from }: { thread: Thread; from?: string }) {
   const { draft, windowClosed } = thread;
 
   // Enter sends; Shift+Enter starts a new line. A phone's keyboard has no such pair: there Enter is a new line.
@@ -170,7 +173,7 @@ function Composer({ thread }: { thread: Thread }) {
           disabled={windowClosed}
           aria-label="Your reply"
           title="Enter sends, Shift+Enter starts a new line"
-          placeholder={windowClosed ? "Waiting for them to write again" : "Write a reply"}
+          placeholder={windowClosed ? "Waiting for them to write again" : from ? `Reply as @${from}` : "Write a reply"}
           className="max-h-32 min-h-[40px] flex-1 resize-none rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-zinc-500 focus:border-accent/40 focus:outline-none disabled:opacity-60"
         />
         <button

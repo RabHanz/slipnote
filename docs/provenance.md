@@ -39,7 +39,7 @@ trigger on that campaign. That is why a sale three days later still knows its re
 **Event types:** `comment.received` (every comment, matched or not: the top of the funnel), `comment.matched`,
 `message.received` (DM, story reply, story mention, `ig.me` referral, ad click), `message.matched`, `reply.sent`,
 `dm.sent`, `dm.failed`, `dm.skipped`, `button.tapped`, `follow.confirmed`, `follow.missing`, `slip.issued`,
-`link.previewed`, `link.clicked`, `lead.captured`, `conversion.recorded`, `message.sent` (an answer, by the model or
+`link.previewed`, `link.clicked`, `lead.captured`, `conversion.recorded`, `conversion.refunded`, `message.sent` (an answer, by the model or
 the owner), `escalation.opened`, `escalation.answered`, `person.merged`, `person.split`.
 
 Rules come before models here: what an event is, who it belongs to and what it inherits are decided by code. No
@@ -85,7 +85,8 @@ Content-Type: application/json
   "ref": "Ab12Cd34Ef56Gh",       // the sn_ref; or leave it out and send "email"
   "email": "sam@example.com",
   "value_cents": 150000,
-  "currency": "USD"
+  "currency": "USD",
+  "name": "The guide",           // what they bought; "products": ["…", "…"] when there are several
 }
 ```
 
@@ -93,11 +94,19 @@ The answer says how it was matched: `slip`, `email` (an email this person alread
 conversion) or `none`. An email on a conversion becomes one more name for that person, so a later sale that carries
 only the email still lands on the right reel.
 
+**A refund** goes to `POST /api/v1/conversions/refund` (the `refund_conversion` tool) with the same `source` and
+`external_id`. Without `value_cents` it gives back everything left of the sale; a part refund needs `value_cents` and
+your own `refund_id`. The same refund twice is recorded once, and refunds together can never exceed the sale. It is an
+event of its own (`conversion.refunded`) hung on the sale, whose row is never edited.
+
 ## The funnel
 
 `GET /api/v1/funnel?by=post|keyword|campaign|partner|utm_content&days=30`, the `get_funnel` tool, and the Funnel
 page. For each group: people who commented, were matched, got the public reply, got the DM, opened the link, gave an
-email, became a lead, bought, and the revenue. Counts are people: someone who comments three times is one.
+email, became a lead, bought, what they bought, and the revenue, less refunds. `revenue` is one amount per currency
+and is never converted; `revenue_cents` is the same amount when there is one currency and null when there are several.
+By post, a row also names its keywords, and `reach=true` adds the post's reach, saves and shares, read from Instagram
+at that moment for the first 50 posts. Counts are people: someone who comments three times is one.
 
 `get_journey` returns one person's whole history, and `list_events` the raw trail.
 
@@ -159,6 +168,7 @@ signed events and gets every step from a comment to a sale, each signed and retr
 | `link.opened` | `link.clicked` | a person (never a preview fetch) opened a DM link | `destination_url` with every `utm_*` and `sn_ref`, `click_id` |
 | `lead.captured` | same | an email or phone typed in the DM | `kind`, `value`, `lead_id` |
 | `conversion.recorded` | same | the site reported a lead, signup or purchase back | `value_cents`, `currency` |
+| `conversion.refunded` | same | money given back on a reported purchase | `value_cents`, `currency`, `external_id`, `refund_id`, `full` |
 | `message.received` / `message.sent` | same | a DM came in, or an answer went out | `text`; on `message.sent`, `by`, `actor_chain` and `evidence` (the passages, source versions, skills and tools the answer used) |
 | `escalation.opened` / `escalation.answered` | same | a DM needed the owner (or a comment invited them), and the owner answered | `escalation_id`, `channel`, `reason`, `owner_question`, `draft`, `memory_id` |
 | `memory.written` / `memory.updated` | (memory row) | a row passed the write door; the owner forgot, withheld or released one | the row in SDTS V5 field names |

@@ -90,7 +90,7 @@ vi.mock("@/app/generated/prisma/client", () => ({
   },
 }));
 
-import { shapeFunnel, type FunnelRow } from "@/lib/spine/funnel";
+import { salesByKey, shapeFunnel, type FunnelRow, type Sale } from "@/lib/spine/funnel";
 import { verdictOf } from "@/lib/spine/health";
 import { decorateDestination, isPreviewFetch, isSlip, slipRef, utmOf, withSlip } from "@/lib/spine/links";
 import { identitiesOf, planMerge } from "@/lib/spine/person";
@@ -389,18 +389,42 @@ describe("shapes", () => {
       emails: 0,
       leads: 0,
       customers: 0,
-      revenue_cents: 0,
+      revenue: [],
+      bought: [],
       ...over,
     });
     const { rows, totals } = shapeFunnel([
       row("START", { comments: 200, matched: 200, replies: 190, dms: 180, clicks: 90, emails: 30 }),
-      row("BUILD", { comments: 40, matched: 40, replies: 40, dms: 40, clicks: 20, emails: 10, leads: 5, customers: 1, revenue_cents: 150000 }),
+      row("BUILD", { comments: 40, matched: 40, replies: 40, dms: 40, clicks: 20, emails: 10, leads: 5, customers: 1, revenue: [{ currency: "USD", cents: 150000 }] }),
       row("QUIET", {}),
     ]);
     expect(rows.map((r) => r.key)).toEqual(["BUILD", "START", "QUIET"]);
     expect(rows[0]).toMatchObject({ dm_rate_pct: 100, click_rate_pct: 50, email_rate_pct: 25, lead_rate_pct: 25, revenue_per_comment_cents: 3750 });
     expect(rows[2]).toMatchObject({ dm_rate_pct: null, revenue_per_comment_cents: null });
     expect(totals).toMatchObject({ comments: 240, dms: 220, revenue_cents: 150000 });
+  });
+
+  it("keeps currencies apart, takes refunds off their sale and lists what was bought", () => {
+    const sale = (over: Partial<Sale>): Sale => ({
+      key: "reel", who: "p1", currency: "USD", valueCents: 1000, refundedCents: 0, refundedInFull: false, data: { name: "Guide" }, ...over,
+    });
+    const sold = salesByKey([
+      sale({}),
+      sale({ refundedCents: 400 }),
+      sale({ who: "p2", currency: "EUR", valueCents: 500, data: { name: "Guide, Notebook", products: ["Guide", "Notebook", "Guide"] } }),
+      sale({ who: "p3", refundedCents: 1000, refundedInFull: true, data: { name: "Returned" } }),
+      sale({ key: "other", who: "p4", currency: "EUR", valueCents: 900000, data: {} }),
+    ]);
+    expect(sold.get("reel")).toEqual({
+      customers: 2,
+      revenue: [{ currency: "EUR", cents: 500 }, { currency: "USD", cents: 1600 }],
+      bought: [{ name: "Guide", sales: 3 }, { name: "Notebook", sales: 1 }],
+    });
+    const none = { label: null, comments: 10, matched: 10, replies: 0, dms: 0, clicks: 0, emails: 0, leads: 0 };
+    const { rows, totals } = shapeFunnel([...sold].map(([key, s]) => ({ key, ...none, ...s })));
+    // EUR sold on both posts, so it ranks them; the mixed post gets no single number.
+    expect(rows.map((r) => [r.key, r.revenue_cents, r.revenue_per_comment_cents])).toEqual([["other", 900000, 90000], ["reel", null, null]]);
+    expect(totals).toMatchObject({ revenue_cents: null, revenue: [{ currency: "EUR", cents: 900500 }, { currency: "USD", cents: 1600 }] });
   });
 
   it("writes provenance oldest first and leaves out slips and previews", () => {

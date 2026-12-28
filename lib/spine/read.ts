@@ -182,6 +182,8 @@ export function describe(e: ActivityRow): { kind: StepKind; label: string; quote
                   ? "signed up by email"
                   : "converted",
       };
+    case "conversion.refunded":
+      return { kind: "conversion", label: `got a refund${e.valueCents ? ` (${money(e.valueCents, e.currency)})` : ""}` };
     default:
       return null;
   }

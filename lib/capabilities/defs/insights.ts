@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { prisma } from "@/lib/db/client";
-import { conversionInput, recordConversion } from "@/lib/spine/conversions";
+import { conversionInput, recordConversion, refundConversion, refundInput } from "@/lib/spine/conversions";
 import { FUNNEL_BY, funnelReport } from "@/lib/spine/funnel";
 import { accountHealth } from "@/lib/spine/health";
 import { identitiesOf } from "@/lib/spine/person";
@@ -131,17 +131,24 @@ export const insightCapabilities = [
     area: "Insights",
     title: "Funnel by post, keyword, campaign, partner or link",
     description:
-      "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion.",
+      "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue and the products bought. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion, less refund_conversion. revenue holds one amount per currency, never converted; revenue_cents is null when currencies are mixed. By post, each row also names its keywords, and reach=true adds the post's own reach, saves and shares, read from Instagram now (the first 50 posts).",
     scope: "read",
     rest: { method: "GET", path: "/funnel" },
     input: z.object({
       by: z.enum(FUNNEL_BY).default("keyword"),
       days: z.coerce.number().int().min(1).max(365).default(30),
       instagramAccountId: q(),
+      reach: z.enum(["true", "false"]).optional(),
     }),
-    annotations: READ,
-    handler: async (ctx, { by, days, instagramAccountId }) => {
-      const report = await funnelReport({ workspaceId: ctx.workspaceId, by, since: daysBack(days), instagramAccountId: oneAccount(instagramAccountId) });
+    annotations: { ...READ, openWorldHint: true },
+    handler: async (ctx, { by, days, instagramAccountId, reach }) => {
+      const report = await funnelReport({
+        workspaceId: ctx.workspaceId,
+        by,
+        since: daysBack(days),
+        instagramAccountId: oneAccount(instagramAccountId),
+        ...(reach === "true" ? { reach: true } : {}),
+      });
       return json({ success: true, data: report });
     },
   }),
@@ -200,7 +207,7 @@ export const insightCapabilities = [
     area: "Insights",
     title: "Report a conversion",
     description:
-      "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and value_cents for a purchase. The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
+      "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and for a purchase value_cents, currency and what was bought (name, or products for several). The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
     scope: "write",
     rest: { method: "POST", path: "/conversions" },
     input: conversionInput,
@@ -208,6 +215,22 @@ export const insightCapabilities = [
     handler: async (ctx, input) => {
       const reporter = ctx.actor.kind === "agent" ? (`agent:${ctx.actor.agent}` as const) : "owner";
       return json({ success: true, data: await recordConversion(ctx.workspaceId, input, reporter) });
+    },
+  }),
+  defineCapability({
+    name: "conversions.refund",
+    tool: "refund_conversion",
+    area: "Insights",
+    title: "Report a refund",
+    description:
+      "Lower a purchase reported with record_conversion, by the same source and external_id. Leave value_cents out to refund all that is left of it, or give the part paid back with your own refund_id. The same refund twice is recorded once, and refunds can never be more than the sale. The sale stays in the trail; the funnel shows it less its refunds, and a fully refunded buyer no longer counts as a customer. Moves no money.",
+    scope: "write",
+    rest: { method: "POST", path: "/conversions/refund" },
+    input: refundInput,
+    annotations: UPDATE,
+    handler: async (ctx, input) => {
+      const reporter = ctx.actor.kind === "agent" ? (`agent:${ctx.actor.agent}` as const) : "owner";
+      return json({ success: true, data: await refundConversion(ctx.workspaceId, input, reporter) });
     },
   }),
   defineCapability({

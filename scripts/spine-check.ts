@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { prisma } from "@/lib/db/client";
-import { recordConversion } from "@/lib/spine/conversions";
+import { recordConversion, refundConversion } from "@/lib/spine/conversions";
 import { funnelReport } from "@/lib/spine/funnel";
 import { journeyOf, provenanceOf } from "@/lib/spine/provenance";
 import { projectDmLog, recordEvent } from "@/lib/spine/record";
@@ -129,6 +129,25 @@ async function main() {
     );
     assert.equal(byKeyword.totals.revenue_cents, 150000);
 
+    // Ana buys two things in another currency; Sam gets a part back, twice reported.
+    await recordConversion(w, { kind: "purchase", source: "check", external_id: "order_2", ref: "AnaSlip0000001", value_cents: 9000, currency: "eur", name: "Guide, Notebook", products: ["Guide", "Notebook"] }, "external:check");
+    const part = { source: "check", external_id: "order_1", refund_id: "r1", value_cents: 50000 };
+    const refunds = [await refundConversion(w, part, "external:check"), await refundConversion(w, part, "external:check")];
+    assert.deepEqual(refunds.map((r) => [r.refunded, r.left_cents]), [[true, 100000], [false, 100000]], "a part refund, once");
+    const money = await funnelReport({ workspaceId: w, by: "post", since });
+    assert.deepEqual(
+      money.rows.map((r) => [r.key, r.revenue, r.bought.map((b) => b.name), r.keywords]),
+      [
+        ["reelB", [{ currency: "EUR", cents: 9000 }], ["Guide", "Notebook"], ["START"]],
+        ["reelA", [{ currency: "USD", cents: 100000 }], [], ["BUILD"]],
+      ],
+      "each currency on its own, the refund off its sale, products and keywords by post"
+    );
+    assert.equal(money.totals.revenue_cents, null, "mixed currencies have no single total");
+    await refundConversion(w, { source: "check", external_id: "order_1" }, "external:check");
+    const after = (await funnelReport({ workspaceId: w, by: "keyword", since })).rows.find((r) => r.key === "BUILD");
+    assert.deepEqual([after?.customers, after?.revenue], [0, []], "refunded in full: no sale, no customer");
+
     const saleEvent = await prisma.journeyEvent.findFirstOrThrow({ where: { workspaceId: w, key: "conv:check:order_1" } });
     assert.deepEqual([saleEvent.mediaId, saleEvent.keyword, saleEvent.automationId], ["reelA", "BUILD", "pb_build"], "the sale knows its post, keyword and campaign");
     const provenance = await provenanceOf(saleEvent.id);
@@ -141,6 +160,8 @@ async function main() {
       "link.clicked",
       "conversion.recorded",
       "conversion.recorded",
+      "conversion.refunded",
+      "conversion.refunded",
     ]);
     const journey = await journeyOf(w, saleEvent.personId as string);
     assert.deepEqual(journey.identities.map((i) => i.kind).sort(), ["email", "igsid", "username"], "one person, three names");

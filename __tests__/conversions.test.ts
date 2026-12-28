@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
-const m = vi.hoisted(() => ({ journeyFind: vi.fn(), identityFind: vi.fn(), resolvePerson: vi.fn(), recordEvent: vi.fn() }));
-vi.mock("@/lib/db/client", () => ({ prisma: { journeyEvent: { findFirst: m.journeyFind }, personIdentity: { findFirst: m.identityFind } } }));
+const m = vi.hoisted(() => ({ journeyFind: vi.fn(), identityFind: vi.fn(), resolvePerson: vi.fn(), recordEvent: vi.fn(), saleFind: vi.fn(), refunds: vi.fn() }));
+vi.mock("@/lib/db/client", () => ({ prisma: { journeyEvent: { findFirst: m.journeyFind, findUnique: m.saleFind, findMany: m.refunds }, personIdentity: { findFirst: m.identityFind } } }));
 vi.mock("@/lib/spine/person", async (real) => ({ ...(await real<object>()), resolvePerson: m.resolvePerson }));
 vi.mock("@/lib/spine/record", () => ({ recordEvent: m.recordEvent }));
 
-import { conversionInput, recordConversion } from "@/lib/spine/conversions";
+import { conversionInput, recordConversion, refundConversion, refundInput } from "@/lib/spine/conversions";
 
 const NOW = new Date("2026-12-14T08:00:00Z");
 const SLIP = "Ab12Cd34Ef56Gh";
@@ -138,5 +138,48 @@ describe("recordConversion", () => {
 
   it("publishes the same input schema", () => {
     expect(z.toJSONSchema(conversionInput, { io: "input", unrepresentable: "any" })).toMatchSnapshot();
+  });
+});
+
+describe("refundConversion", () => {
+  const sale = { id: "ev_sale", valueCents: 5000, currency: "GBP", personId: "per_1", instagramAccountId: "acct_1", data: { kind: "purchase" } };
+  const ask = { source: "shop", external_id: "ord_1" };
+  const code = (p: Promise<unknown>) => p.then(() => "ok", (e: { code: string }) => e.code);
+
+  beforeEach(() => {
+    m.saleFind.mockResolvedValue(sale);
+    m.refunds.mockResolvedValue([]);
+  });
+
+  it("hangs a full refund on the sale", async () => {
+    expect(await refundConversion("w1", ask, "external:service")).toEqual({ refunded: true, event_id: "ev_1", left_cents: 0, currency: "GBP" });
+    expect(m.saleFind.mock.calls[0][0].where).toEqual({ workspaceId_key: { workspaceId: "w1", key: "conv:shop:ord_1" } });
+    expect(event()).toMatchObject({
+      type: "conversion.refunded", key: "refund:shop:ord_1:full", parentKey: "conv:shop:ord_1", personId: "per_1", valueCents: 5000, currency: "GBP", data: { full: true },
+    });
+  });
+
+  it("takes part refunds until nothing is left, each once", async () => {
+    const first = { id: "ev_r1", key: "refund:shop:ord_1:r1", valueCents: 2000, data: { full: false } };
+    expect(await refundConversion("w1", { ...ask, refund_id: "r1", value_cents: 2000 }, "owner")).toMatchObject({ refunded: true, left_cents: 3000 });
+    m.refunds.mockResolvedValue([first]);
+    expect(await refundConversion("w1", { ...ask, refund_id: "r1", value_cents: 2000 }, "owner")).toEqual({ refunded: false, event_id: "ev_r1", left_cents: 3000, currency: "GBP" });
+    expect(m.recordEvent).toHaveBeenCalledTimes(1);
+    expect(await code(refundConversion("w1", { ...ask, refund_id: "r2", value_cents: 3001 }, "owner"))).toBe("conflict");
+    expect(await refundConversion("w1", ask, "owner")).toMatchObject({ refunded: true, left_cents: 0 });
+    expect(m.recordEvent.mock.calls[1][0]).toMatchObject({ valueCents: 3000, data: { full: true } });
+    m.refunds.mockResolvedValue([first, { id: "ev_r2", key: "refund:shop:ord_1:full", valueCents: 3000, data: { full: true } }]);
+    expect(await refundConversion("w1", { ...ask, refund_id: "r3" }, "owner")).toMatchObject({ refunded: false, left_cents: 0 });
+  });
+
+  it("refuses an unknown sale, a lead, another currency, a part refund without an id, and an unwritten refund", async () => {
+    expect(refundInput.safeParse({ ...ask, value_cents: 100 }).success).toBe(false);
+    expect(await code(refundConversion("w1", { ...ask, currency: "usd" }, "owner"))).toBe("conflict");
+    m.recordEvent.mockResolvedValue(null);
+    expect(await code(refundConversion("w1", ask, "owner"))).toBe("internal");
+    m.saleFind.mockResolvedValue({ ...sale, data: { kind: "lead" } });
+    expect(await code(refundConversion("w1", ask, "owner"))).toBe("not_found");
+    m.saleFind.mockResolvedValue(null);
+    expect(await code(refundConversion("w1", ask, "owner"))).toBe("not_found");
   });
 });

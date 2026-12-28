@@ -18,6 +18,7 @@ export const WEBHOOK_EVENTS = [
   "lead.captured",
   "link.opened",
   "conversion.recorded",
+  "conversion.refunded",
   // The person record (docs/SDTS-COMPATIBILITY.md): the words both ways, the owner's escalations, memory rows, identity.
   "message.received",
   "message.sent",

@@ -92,10 +92,11 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": true,
       "readOnlyHint": true,
     },
     "area": "Insights",
-    "description": "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion.",
+    "description": "How many people reached each step, and what they were worth: comments, matched, public replies, DMs, link clicks, emails, leads, customers, revenue and the products bought. Grouped by post, keyword, campaign, partner or utm_content. Counts are people, not rows; link previews fetched by Instagram are not clicks. Leads, customers and revenue come from record_conversion, less refund_conversion. revenue holds one amount per currency, never converted; revenue_cents is null when currencies are mixed. By post, each row also names its keywords, and reach=true adds the post's own reach, saves and shares, read from Instagram now (the first 50 posts).",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -117,6 +118,13 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
           "type": "integer",
         },
         "instagramAccountId": {
+          "type": "string",
+        },
+        "reach": {
+          "enum": [
+            "true",
+            "false",
+          ],
           "type": "string",
         },
       },
@@ -176,7 +184,7 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
       "readOnlyHint": true,
     },
     "area": "Insights",
-    "description": "Every recorded event, newest first: who did it, how we learned it, and what it came from. Types: comment.received, comment.matched, message.received, message.matched, reply.sent, dm.sent, dm.failed, dm.skipped, button.tapped, follow.confirmed, follow.missing, slip.issued, link.previewed, link.clicked, lead.captured, conversion.recorded, message.sent, escalation.opened, escalation.answered, tool.called, tool.held, person.merged, person.split.",
+    "description": "Every recorded event, newest first: who did it, how we learned it, and what it came from. Types: comment.received, comment.matched, message.received, message.matched, reply.sent, dm.sent, dm.failed, dm.skipped, button.tapped, follow.confirmed, follow.missing, slip.issued, link.previewed, link.clicked, lead.captured, conversion.recorded, conversion.refunded, message.sent, escalation.opened, escalation.answered, tool.called, tool.held, person.merged, person.split.",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -213,6 +221,7 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
             "link.clicked",
             "lead.captured",
             "conversion.recorded",
+            "conversion.refunded",
             "message.sent",
             "escalation.opened",
             "escalation.answered",
@@ -242,7 +251,7 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
       "readOnlyHint": false,
     },
     "area": "Insights",
-    "description": "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and value_cents for a purchase. The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
+    "description": "Tell Slipnote what happened after the click: an email signup, a lead, a booking or a purchase. Pass the sn_ref the visitor arrived with as ref (or their email), your own id for the fact as external_id, and for a purchase value_cents, currency and what was bought (name, or products for several). The same source and external_id twice is recorded once. This is what puts leads and revenue on a post and a keyword.",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
@@ -280,6 +289,15 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
           "type": "string",
+        },
+        "products": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 50,
+          "type": "array",
         },
         "ref": {
           "maxLength": 64,
@@ -336,6 +354,63 @@ exports[`insight capabilities > keep every name, tool, description, scope, route
     "scope": "write",
     "title": "Report a conversion",
     "tool": "record_conversion",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+    },
+    "area": "Insights",
+    "description": "Lower a purchase reported with record_conversion, by the same source and external_id. Leave value_cents out to refund all that is left of it, or give the part paid back with your own refund_id. The same refund twice is recorded once, and refunds can never be more than the sale. The sale stays in the trail; the funnel shows it less its refunds, and a fully refunded buyer no longer counts as a customer. Moves no money.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "currency": {
+          "maxLength": 3,
+          "minLength": 3,
+          "type": "string",
+        },
+        "external_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+          "type": "string",
+        },
+        "refund_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "source": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string",
+        },
+        "value_cents": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "source",
+        "external_id",
+      ],
+      "type": "object",
+    },
+    "name": "conversions.refund",
+    "rest": {
+      "method": "POST",
+      "path": "/conversions/refund",
+    },
+    "scope": "write",
+    "title": "Report a refund",
+    "tool": "refund_conversion",
   },
   {
     "annotations": {

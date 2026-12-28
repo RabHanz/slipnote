@@ -210,6 +210,9 @@ export function timelineLines(events: EventRow[], campaigns: CampaignText[]): Ar
       case "conversion.recorded":
         out.push({ id: e.id, line: `${at} conversion: ${str(d.kind) || "converted"}` });
         break;
+      case "conversion.refunded":
+        out.push({ id: e.id, line: `${at} their purchase was refunded${d.full ? "" : " in part"}` });
+        break;
       case "follow.missing":
         out.push({ id: e.id, line: `${at} asked to follow first` });
         break;

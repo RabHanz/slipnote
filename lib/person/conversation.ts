@@ -47,6 +47,8 @@ function step(type: string, d: Data): string | null {
       return `gave their ${str(d.kind) || "email"}`;
     case "conversion.recorded":
       return d.kind === "purchase" ? "bought" : `became a ${str(d.kind) || "lead"}`;
+    case "conversion.refunded":
+      return "got a refund";
     case "escalation.opened":
       return "needed your answer";
     case "person.merged":

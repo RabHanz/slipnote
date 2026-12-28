@@ -32,10 +32,21 @@ const STEPS: Array<[Step, string]> = [
   ["customers", "Bought"],
 ];
 
-type FunnelLine = Record<Step | "matched" | "revenue_cents", number> & {
+/** What Instagram says of the post itself. */
+const POST_NUMBERS: Array<["reach" | "saved" | "shares", string]> = [
+  ["reach", "Reach"],
+  ["saved", "Saves"],
+  ["shares", "Shares"],
+];
+
+type FunnelLine = Record<Step | "matched", number> & {
   key: string;
   label: string | null;
   click_rate_pct: number | null;
+  revenue: Array<{ currency: string; cents: number }>;
+  bought: Array<{ name: string; sales: number }>;
+  keywords?: string[];
+  reach?: { reach: number | null; saved: number | null; shares: number | null } | null;
 };
 interface SpineEvent {
   id: string;
@@ -71,6 +82,7 @@ const EVENT_WORDS: Record<string, string> = {
   "link.clicked": "opened the link",
   "lead.captured": "gave an email or phone",
   "conversion.recorded": "converted",
+  "conversion.refunded": "got a refund",
   "message.sent": "got an answer",
   "escalation.opened": "needed you",
   "escalation.answered": "got your answer",
@@ -89,6 +101,10 @@ const formatTime = (iso: string) => new Date(iso).toLocaleString(undefined, { da
 const shortPostPath = (url: string) => url.replace(/^https?:\/\/(www\.)?instagram\.com/, "").replace(/\/$/, "");
 const cameFrom = (e: SpineEvent) =>
   [e.keyword, e.mediaPermalink && shortPostPath(e.mediaPermalink), e.partner && `via ${e.partner}`, e.utmContent].filter(Boolean).join(" · ");
+
+/** One amount per currency; they are never added together. */
+const formatRevenue = (revenue: FunnelLine["revenue"]) => revenue.map((m) => formatMoney(m.cents, m.currency)).join(" + ");
+const formatBought = (bought: FunnelLine["bought"]) => bought.map((b) => (b.sales > 1 ? `${b.name} ×${b.sales}` : b.name)).join(", ");
 
 /** GETs a spine read; anything but a successful reply becomes `fallback`. */
 function loadInto<T>(url: string, onLoad: (data: T) => void, fallback: T) {
@@ -117,13 +133,23 @@ export default function FunnelPage() {
   }, []);
 
   useEffect(() => {
-    fetch(`/api/funnel?by=${grouping}&days=${days}${accountQuery}`, { cache: "no-store" })
+    let stale = false;
+    const url = `/api/funnel?by=${grouping}&days=${days}${accountQuery}`;
+    fetch(url, { cache: "no-store" })
       .then((r) => r.json())
       .then((p) => {
+        if (stale) return;
         setRows(p.success ? p.data.rows : []);
         setTotals(p.success ? p.data.totals : null);
+        // Instagram's own numbers take a call per post, so they fill in after the table is up.
+        if (grouping === "post" && p.success && p.data.rows.length > 0) {
+          loadInto<{ rows: FunnelLine[] } | null>(`${url}&reach=true`, (data) => !stale && data && setRows(data.rows), null);
+        }
       })
-      .catch(() => setRows([]));
+      .catch(() => !stale && setRows([]));
+    return () => {
+      stale = true;
+    };
   }, [grouping, days, accountQuery]);
 
   useEffect(() => loadInto(`/api/events?limit=60${accountQuery}`, setTrail, []), [accountQuery]);
@@ -202,12 +228,20 @@ function FunnelTable({ rows, totals, groupLabel, linkPosts }: { rows: FunnelLine
         <thead className="border-b border-border text-xs text-muted">
           <tr>
             <th className="px-3 py-2 font-medium">{groupLabel}</th>
+            {linkPosts && <th className="px-3 py-2 font-medium">Keyword</th>}
+            {linkPosts &&
+              POST_NUMBERS.map(([, label]) => (
+                <th key={label} className="px-3 py-2 text-right font-medium">
+                  {label}
+                </th>
+              ))}
             {STEPS.map(([, label]) => (
               <th key={label} className="px-3 py-2 text-right font-medium">
                 {label}
               </th>
             ))}
             <th className="px-3 py-2 text-right font-medium">Revenue</th>
+            <th className="px-3 py-2 font-medium">What they bought</th>
           </tr>
         </thead>
         <tbody>
@@ -222,27 +256,38 @@ function FunnelTable({ rows, totals, groupLabel, linkPosts }: { rows: FunnelLine
                   (row.label ?? row.key)
                 )}
               </td>
+              {linkPosts && <td className="px-3 py-2">{row.keywords?.join(", ") || <span className="text-muted">–</span>}</td>}
+              {linkPosts &&
+                POST_NUMBERS.map(([number]) => (
+                  <td key={number} className="px-3 py-2 text-right tabular-nums">
+                    {row.reach?.[number]?.toLocaleString() ?? <span className="text-muted">–</span>}
+                  </td>
+                ))}
               {STEPS.map(([step]) => (
                 <td key={step} className="px-3 py-2 text-right tabular-nums">
                   {row[step] || <span className="text-muted">0</span>}
                 </td>
               ))}
               <td className="px-3 py-2 text-right font-medium tabular-nums">
-                {row.revenue_cents ? formatMoney(row.revenue_cents) : <span className="text-muted">–</span>}
+                {row.revenue.length ? formatRevenue(row.revenue) : <span className="text-muted">–</span>}
               </td>
+              <td className="max-w-xs px-3 py-2">{row.bought.length ? formatBought(row.bought) : <span className="text-muted">–</span>}</td>
             </tr>
           ))}
         </tbody>
         {totals && rows.length > 1 && (
           <tfoot className="border-t border-border text-xs text-muted">
             <tr>
-              <td className="px-3 py-2">All</td>
+              <td className="px-3 py-2" colSpan={linkPosts ? 2 + POST_NUMBERS.length : 1}>
+                All
+              </td>
               {STEPS.map(([step]) => (
                 <td key={step} className="px-3 py-2 text-right tabular-nums">
                   {totals[step]}
                 </td>
               ))}
-              <td className="px-3 py-2 text-right tabular-nums">{totals.revenue_cents ? formatMoney(totals.revenue_cents) : "–"}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{totals.revenue.length ? formatRevenue(totals.revenue) : "–"}</td>
+              <td className="px-3 py-2">{formatBought(totals.bought) || "–"}</td>
             </tr>
           </tfoot>
         )}

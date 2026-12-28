@@ -511,9 +511,10 @@ model Automation {
   /// keyword and the campaign id. Tags already on a link always win.
   utmCampaign        String?
   utmContent         String?
-  /// The public results page: /reports/<reportShareSlug>.
+  /// The public results page: /reports/<reportShareSlug>. Anyone with the link
+  /// can open it, so it stays shut until the owner turns sharing on.
   reportShareSlug    String? @unique
-  reportShareEnabled Boolean @default(true)
+  reportShareEnabled Boolean @default(false)
 
   /// Set only by POST /api/service/capture-flows (the service-token route). The
   /// caller derives it from the flow's identity (portfolio, account, mechanic,

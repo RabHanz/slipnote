@@ -21,6 +21,7 @@ export const EVENT_TYPES = [
   "link.clicked",
   "lead.captured", // an email or phone typed in the DM
   "conversion.recorded", // reported back by the owner's site or CRM: lead, signup, purchase
+  "conversion.refunded", // money given back on a recorded purchase, in full or in part; hangs on that sale
   "message.sent", // a DM that no campaign sent: the model's answer for the account, or the owner's own answer
   "escalation.opened", // the owner's input is needed for this person (lib/person/escalate.ts)
   "escalation.answered", // the owner answered it, or set it aside

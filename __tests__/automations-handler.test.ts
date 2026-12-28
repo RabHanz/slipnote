@@ -206,6 +206,7 @@ describe("GET (list)", () => {
     name: id,
     keywords: [],
     reportShareSlug: `slug_${id}`,
+    reportShareEnabled: true,
     trackedLinks: [],
     ...extra,
   });
@@ -270,6 +271,12 @@ describe("GET (list)", () => {
     const data = (res.body as { data: Array<{ reportShareSlug: string; reportUrl: string }> }).data[0];
     expect(data.reportShareSlug).toBe("fresh");
     expect(data.reportUrl).toMatch(/\/r\/fresh$|fresh/);
+  });
+
+  it("gives no report address while sharing is off", async () => {
+    stub([row("a", { reportShareEnabled: false })]);
+    const res = await GET(owner, {});
+    expect((res.body as { data: Array<{ reportUrl: string | null }> }).data[0].reportUrl).toBeNull();
   });
 
   it("adds tracked URLs, report URL and analytics from the spine", async () => {
@@ -341,7 +348,7 @@ describe("GET (list)", () => {
       variants: [{ variant: 1, sent: 1, people: 0, clicked: 0 }],
       abWinner: null,
     });
-    expect(Object.keys(a)).toEqual(["id", "name", "keywords", "reportShareSlug", "trackedLinks", "reportUrl", "analytics"]);
+    expect(Object.keys(a)).toEqual(["id", "name", "keywords", "reportShareSlug", "reportShareEnabled", "trackedLinks", "reportUrl", "analytics"]);
   });
 });
 

@@ -46,9 +46,16 @@ export function insightsOf(input: {
   const ev = [...input.events].sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
   const of = (...types: string[]) => ev.filter((e) => types.includes(e.type));
 
+  // A purchase paid back in full no longer makes them a customer.
+  const saleOf = (e: InsightEvent) => {
+    const d = (e.data ?? {}) as Record<string, unknown>;
+    return `${str(d.source)}:${str(d.external_id)}`;
+  };
+  const refunded = new Set(of("conversion.refunded").filter((e) => (e.data as Record<string, unknown> | null)?.full === true).map(saleOf));
+
   // Stage: the furthest step reached, with the event that shows it.
   const ladder: Array<[Stage, InsightEvent[]]> = [
-    ["customer", of("conversion.recorded").filter((e) => str((e.data as Record<string, unknown>)?.kind) === "purchase")],
+    ["customer", of("conversion.recorded").filter((e) => str((e.data as Record<string, unknown>)?.kind) === "purchase" && !refunded.has(saleOf(e)))],
     ["lead", [...of("lead.captured"), ...of("conversion.recorded")]],
     ["clicked", of("link.clicked")],
     ["received", of("dm.sent", "message.sent").filter((e) => !(e.data as Record<string, unknown> | null)?.attachment)],

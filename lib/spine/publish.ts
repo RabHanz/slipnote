@@ -25,6 +25,7 @@ const SIGNED: Record<string, WebhookEvent> = {
   "lead.captured": "lead.captured",
   "link.clicked": "link.opened",
   "conversion.recorded": "conversion.recorded",
+  "conversion.refunded": "conversion.refunded",
 };
 const ACCOUNT_HOOK: Record<string, OutgoingEvent["event"]> = {
   "dm.sent": "dm_sent",

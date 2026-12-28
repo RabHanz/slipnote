@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { CapabilityError } from "@/lib/capabilities/core";
 import { prisma } from "@/lib/db/client";
 import { isSlip } from "./links";
 import { identitiesOf, resolvePerson, type Identity } from "./person";
@@ -22,7 +23,10 @@ export const conversionInput = z.object({
   value_cents: z.number().int().nonnegative().optional(),
   currency: z.string().length(3).optional(),
   occurred_at: z.string().datetime().optional(),
+  /** What was bought or signed up for, shown in the funnel. */
   name: z.string().max(200).optional(),
+  /** Several products in one purchase: each is counted by itself in the funnel, in place of name. */
+  products: z.array(z.string().min(1).max(200)).max(50).optional(),
   utm: z
     .object({
       source: z.string().max(200),
@@ -112,7 +116,78 @@ export async function recordConversion(
     utmTerm: utm?.term ?? null,
     valueCents: input.value_cents ?? null,
     currency: input.currency?.toUpperCase() ?? null,
-    data: { kind: input.kind, source: input.source, external_id: input.external_id, name: input.name ?? null, matched_by: matchedBy },
+    data: { kind: input.kind, source: input.source, external_id: input.external_id, name: input.name ?? null, ...(input.products?.length ? { products: input.products } : {}), matched_by: matchedBy },
   });
   return { recorded: recorded?.created ?? false, event_id: recorded?.id ?? null, matched_by: matchedBy };
+}
+
+export const refundInput = z
+  .object({
+    /** The source and external_id the purchase was reported with. */
+    source: z.string().min(1).max(80),
+    external_id: z.string().min(1).max(200),
+    /** What was given back, in the smallest unit of the sale's currency. Left out: everything that is left of the sale. */
+    value_cents: z.number().int().positive().optional(),
+    /** Your own id for this refund. The same id twice is recorded once. */
+    refund_id: z.string().min(1).max(200).optional(),
+    /** Only checked: a refund in another currency than the sale is refused. */
+    currency: z.string().length(3).optional(),
+    occurred_at: z.string().datetime().optional(),
+  })
+  .refine((r) => r.value_cents === undefined || r.refund_id !== undefined, {
+    message: "A part refund needs your own refund_id, so a retry is not taken for a second refund",
+    path: ["refund_id"],
+  });
+export type RefundInput = z.infer<typeof refundInput>;
+
+/**
+ * Money given back on a recorded purchase. The sale's row is never edited: the
+ * refund is its own event hung on it, and the funnel shows the sale less its
+ * refunds. Together they can never be more than the sale.
+ */
+export async function refundConversion(workspaceId: string, input: RefundInput, actor: EventActor) {
+  const saleKey = `conv:${input.source}:${input.external_id}`;
+  const sale = await prisma.journeyEvent.findUnique({
+    where: { workspaceId_key: { workspaceId, key: saleKey } },
+    select: { id: true, valueCents: true, currency: true, personId: true, instagramAccountId: true, data: true },
+  });
+  if (!sale || (sale.data as { kind?: string } | null)?.kind !== "purchase") {
+    throw new CapabilityError("not_found", "No purchase was recorded with that source and external_id.");
+  }
+  const currency = sale.currency ?? "USD";
+  if (input.currency && input.currency.toUpperCase() !== currency) {
+    throw new CapabilityError("conflict", `That sale was recorded in ${currency}, so its refund must be too.`);
+  }
+
+  const key = `refund:${input.source}:${input.external_id}:${input.refund_id ?? "full"}`;
+  const before = await prisma.journeyEvent.findMany({
+    where: { workspaceId, type: "conversion.refunded", parentId: sale.id },
+    select: { id: true, key: true, valueCents: true, data: true },
+  });
+  const left = (sale.valueCents ?? 0) - before.reduce((t, r) => t + (r.valueCents ?? 0), 0);
+  const known = before.find((r) => r.key === key);
+  if (known || before.some((r) => (r.data as { full?: boolean } | null)?.full)) {
+    return { refunded: false, event_id: known?.id ?? null, left_cents: left, currency };
+  }
+  const cents = input.value_cents ?? left;
+  if (cents > left) throw new CapabilityError("conflict", `Only ${left} is left of that sale, in the smallest unit of ${currency}.`);
+
+  // shortcut: two different part refunds sent in the same instant are not checked against each other; lock the sale's row if that ever happens.
+  const recorded = await recordEvent({
+    workspaceId,
+    type: "conversion.refunded",
+    key,
+    occurredAt: input.occurred_at ? new Date(input.occurred_at) : new Date(),
+    actor,
+    origin: "api",
+    personId: sale.personId,
+    instagramAccountId: sale.instagramAccountId,
+    parentKey: saleKey,
+    valueCents: cents,
+    currency,
+    data: { source: input.source, external_id: input.external_id, refund_id: input.refund_id ?? null, full: cents === left },
+  });
+  // recordEvent never throws; a refund that was not written must not read as done.
+  if (!recorded) throw new CapabilityError("internal", "The refund could not be recorded. Send it again.");
+  return { refunded: recorded.created, event_id: recorded.id, left_cents: left - cents, currency };
 }

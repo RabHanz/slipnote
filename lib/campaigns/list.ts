@@ -123,7 +123,7 @@ export async function listCampaigns(workspaceId: string, instagramAccountId?: st
   return withReports.map((campaign) => ({
     ...campaign,
     trackedLinks: campaign.trackedLinks.map((link) => ({ ...link, trackedUrl: buildTrackedUrl(link.slug) })),
-    reportUrl: campaign.reportShareSlug ? buildReportUrl(campaign.reportShareSlug) : null,
+    reportUrl: campaign.reportShareEnabled && campaign.reportShareSlug ? buildReportUrl(campaign.reportShareSlug) : null,
     analytics: statsFor(campaign.id),
   }));
 }

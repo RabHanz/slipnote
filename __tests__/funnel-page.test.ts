@@ -82,7 +82,8 @@ const line = (over: Record<string, unknown> = {}) => ({
   emails: 3,
   leads: 2,
   customers: 1,
-  revenue_cents: 4900,
+  revenue: [{ currency: "USD", cents: 4900 }],
+  bought: [{ name: "Guide", sales: 1 }],
   click_rate_pct: 80,
   ...over,
 });
@@ -138,8 +139,8 @@ describe("the funnel page", () => {
 
   it("shows every step, revenue, totals and the trail with where each event came from", async () => {
     replies["/api/funnel"] = ok({
-      rows: [line(), line({ key: "k2", label: null, comments: 0, revenue_cents: 0 }), line({ key: "k3", label: "http://instagram.com/reel/X/", revenue_cents: 1250 })],
-      totals: line({ key: "all", revenue_cents: 6150 }),
+      rows: [line({ keywords: ["START"], reach: { reach: 12000, saved: 340, shares: null } }), line({ key: "k2", label: null, comments: 0, revenue: [], bought: [] }), line({ key: "k3", label: "http://instagram.com/reel/X/", revenue: [{ currency: "EUR", cents: 1250 }, { currency: "USD", cents: 100 }], bought: [{ name: "Guide", sales: 2 }, { name: "Notebook", sales: 1 }] })],
+      totals: line({ key: "all", revenue: [{ currency: "EUR", cents: 1250 }, { currency: "USD", cents: 5000 }] }),
     });
     replies["/api/events"] = ok([
       event(),
